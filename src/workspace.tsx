@@ -264,6 +264,7 @@ function EventPage({data,owner,save}:Context){
   const [payment,setPayment]=useState<Row>();
   const [item,setItem]=useState<Row|null>();
   const [bill,setBill]=useState(false);
+  const [downloading,setDownloading]=useState(false);
   const [removed,setRemoved]=useState<Row>();
   const [transcript,setTranscript]=useState('');
   const [listening,setListening]=useState<{stop:()=>void}>();
@@ -354,15 +355,18 @@ function EventPage({data,owner,save}:Context){
       {!cost.work.length&&<Empty>Select helpers to mark attendance</Empty>}
     </>}
     {tab==='Notepad'&&<>
-      <div className="actions"><Add onClick={()=>{setTranscript('');setItem(null);}}>Add item</Add><button onClick={speech}>{listening?'Stop listening':'Voice entry'}</button><select aria-label="Voice language" defaultValue={localStorage.getItem('darbar-voice')||'en-IN'} onChange={e=>localStorage.setItem('darbar-voice',e.target.value)}><option value="en-IN">English</option><option value="hi-IN">Hindi</option></select><button onClick={()=>setBill(!bill)}>Create bill</button></div>
+      <div className="actions"><Add onClick={()=>{setTranscript('');setItem(null);}}>Add item</Add><button onClick={speech}>{listening?'Stop listening':'Voice entry'}</button><select aria-label="Voice language" defaultValue={localStorage.getItem('darbar-voice')||'en-IN'} onChange={e=>localStorage.setItem('darbar-voice',e.target.value)}><option value="en-IN">English</option><option value="hi-IN">Hindi</option></select><button className="primary" disabled={downloading} onClick={()=>run(async()=>{
+        setDownloading(true);
+        try{await (await pdf()).notepad({event,palace,profile,items:cost.items});}finally{setDownloading(false);}
+      })}>{downloading?'Preparing PDF…':'Download notepad bill'}</button><button onClick={()=>setBill(!bill)}>Save event bill</button></div>
       {item!==undefined&&<Form title={item?'Edit item':'Add item'} cancel={()=>{setItem(undefined);setTranscript('');}} action={async f=>{
-        const rawQuantity=read(f,'quantity');
-        const quantity=Number(rawQuantity);
-        if(!/^\d{1,7}(\.\d{1,3})?$/.test(rawQuantity)||quantity<=0) throw Error('Enter a quantity above zero with up to three decimal places.');
-        await save('misc_items',{event_date_id:id,name:read(f,'name'),quantity,unit:read(f,'unit'),rate:formMoney(f,'rate')},item??undefined);
+        await save('misc_items',{event_date_id:id,name:read(f,'name'),quantity:1,unit:'',rate:formMoney(f,'cost')},item??undefined);
         setItem(undefined);setTranscript('');
-      }}>{transcript&&<p>Heard: {transcript}</p>}<Input name="name" label="Item" required value={item?str(item,'name'):parsed?.name??transcript}/><Input name="quantity" label="Quantity" required value={num(item??undefined,'quantity')||parsed?.quantity||1}/><Input name="unit" label="Unit" value={item?str(item,'unit'):parsed?.unit}/><Input name="rate" label="Rate (₹)" required value={item?num(item,'rate')/100:parsed?.rate??''}/></Form>}
-      <div className="table-scroll"><table><thead><tr><th>Item</th><th>Qty</th><th>Rate</th><th>Amount</th><th>Actions</th></tr></thead><tbody>{cost.items.map(r=><tr key={r.id}><th scope="row">{str(r,'name')}</th><td>{num(r,'quantity')} {str(r,'unit')}</td><td>{money(num(r,'rate'))}</td><td>{money(lineAmount(r))}</td><td><button onClick={()=>setItem(r)}>Edit</button><button onClick={()=>run(async()=>{await save('misc_items',{removed:true},r);setRemoved(r);})}>Remove</button></td></tr>)}</tbody></table></div>
+      }}>{transcript&&<p>Heard: {transcript}</p>}<Input name="name" label="Item" required value={item?str(item,'name'):parsed?.name??transcript}/><Input name="cost" label="Cost (₹)" value={item?lineAmount(item)/100:parsed?.rate===undefined?'':Math.round(parsed.rate*100*(parsed.quantity||1))/100}/></Form>}
+      <div className="notepad-paper"><div className="notepad-columns"><strong>Item</strong><strong>Cost</strong></div>
+        {cost.items.map(r=><div className="notepad-entry" key={r.id}><div className="notepad-line"><strong>{str(r,'name')}</strong><span>{money(lineAmount(r))}</span></div><div className="notepad-controls"><button onClick={()=>setItem(r)}>Edit</button><button onClick={()=>run(async()=>{await save('misc_items',{removed:true},r);setRemoved(r);})}>Remove</button></div></div>)}
+        {!cost.items.length&&<p className="notepad-empty">Add an item and its cost.</p>}
+      </div>
       {removed&&<button onClick={()=>run(async()=>{const row=data.misc_items.find(r=>r.id===removed.id);if(row) await save('misc_items',{removed:false},row);setRemoved(undefined);})}>Undo removal</button>}
       <p className="total">Notepad total <strong>{money(cost.misc)}</strong></p>
       {bill&&<Form title="Save bill" cancel={()=>setBill(false)} action={async f=>{
@@ -484,7 +488,9 @@ function Payments({data,save}:Context){
   return <><Heading title="Payments"/>
     <dl className="ledger"><dt>Earned wages</dt><dd>{money(entries.reduce((a,r)=>a+r.total,0))}</dd><dt>Payments and advances</dt><dd>{money(entries.reduce((a,r)=>a+r.paid,0))}</dd><dt>Outstanding wages</dt><dd>{money(entries.reduce((a,r)=>a+Math.max(0,r.pending),0))}</dd></dl>
     {worker&&<PaymentForm data={data} save={save} worker={worker} cancel={()=>setWorker(undefined)}/>}
-    <h2>Helper balances</h2><Palette>{entries.map(({w,pending})=><div className="record" key={w.id}><Link className="record-main" to={'/helpers/'+w.id}><Avatar row={w}/><span><strong>{str(w,'name')}</strong><small>{pending<0?'Credit':pending===0?'Settled':'Pending'}</small></span><b>{money(Math.abs(pending))}</b></Link><button onClick={()=>setWorker(w)}>Record payment</button></div>)}</Palette>
+      <h2>Pending balances and credits</h2><Palette>{entries.filter(entry=>entry.pending!==0).map(({w,pending})=><div className="record" key={w.id}><Link className="record-main" to={'/helpers/'+w.id}><Avatar row={w}/><span><strong>{str(w,'name')}</strong><small>{pending<0?'Credit':'Pending'}</small></span><b>{money(Math.abs(pending))}</b></Link><button onClick={()=>setWorker(w)}>Record payment</button></div>)}</Palette>
+    {entries.every(entry=>entry.pending===0)&&<p>No pending balances.</p>}
+    {entries.some(entry=>entry.pending===0&&entry.payments.length>0)&&<details><summary>Settled helpers</summary><Palette>{entries.filter(entry=>entry.pending===0&&entry.payments.length>0).map(({w})=><Link className="event-link" to={'/helpers/'+w.id} key={w.id}><strong>{str(w,'name')}</strong><span>Settled · {money(0)}</span></Link>)}</Palette></details>}
     <h2>Payment history</h2><History data={data} save={save} rows={data.payments}/>
   </>;
 }

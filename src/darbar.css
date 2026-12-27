@@ -104,6 +104,14 @@ nav a.active{background:#ffffff1b;box-shadow:inset 2px 0 var(--gold);font-weight
 .marketing-close h2{color:var(--pearl)}.marketing-close .button{background:var(--champagne);color:var(--velvet);border-color:var(--champagne)}.marketing-close svg{color:var(--velvet)}
 .marketing-footer{display:flex;justify-content:space-between;align-items:center;gap:18px;flex-wrap:wrap;padding:20px 4vw}.marketing-footer>div{display:flex;gap:0 14px;flex-wrap:wrap}.marketing-footer>div a{display:inline-flex;align-items:center;min-height:48px}
 .policy{padding-top:32px}
+.notepad-paper{background:var(--panel);border:1px solid var(--rule);border-top:2px solid var(--champagne);border-radius:12px;padding:clamp(16px,4vw,30px);margin-top:22px;min-height:250px}
+.notepad-columns,.notepad-line{display:grid;grid-template-columns:minmax(0,1fr) minmax(85px,auto);gap:20px;align-items:start}
+.notepad-columns{padding-bottom:16px;border-bottom:1px solid var(--gold);color:var(--wine-text)}
+.notepad-columns>:last-child,.notepad-line>:last-child{text-align:right;font-family:Inter,system-ui,sans-serif;white-space:nowrap}
+.notepad-entry{padding:20px 0 12px;border-bottom:1px solid var(--rule)}
+.notepad-line>strong{overflow-wrap:anywhere;font-weight:500;line-height:1.6}
+.notepad-controls{display:flex;gap:10px;margin-top:10px}.notepad-controls button{font-size:.875rem}
+.notepad-empty{color:var(--muted);padding:28px 0}
 @media(max-width:760px){
  .marketing-header{min-height:68px;padding:8px 16px}.marketing-header nav,.desktop-create{display:none}.marketing-header .wordmark{font-size:1.25rem}.marketing-header .brand-arch{width:30px;height:36px}
  .marketing-hero{display:block;padding:32px 18px 21px;min-height:0}.hero-copy{padding:0}.hero-copy h1{font-size:clamp(52px,13vw,76px)}.hero-description{margin-bottom:15px}.hero-actions{gap:7px}

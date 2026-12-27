@@ -1,6 +1,6 @@
 import {jsPDF} from 'jspdf';
 import autoTable from 'jspdf-autotable';
-import {balance,earned,money,num,str,type Data,type Row} from './data';
+import {balance,earned,lineAmount,money,num,str,sum,type Data,type Row} from './data';
 
 const banned=/\b(?:gst\w*|tax\w*|vat\w*|cgst\w*|sgst\w*|igst\w*|utgst\w*)\b/gi;
 const clean=(value:unknown)=>String(value??'').replace(banned,'').trim();
@@ -11,6 +11,16 @@ type Snapshot={
   wages:number;misc:number;items:{name:string;quantity:number;unit:string;rate:number;amount:number}[];
 };
 const theme={headStyles:{fillColor:'#222D52'},styles:{fontSize:10,overflow:'linebreak' as const,cellPadding:3}};
+export function notepad({event,palace,profile,items}:{event:Row;palace:Row;profile?:Row;items:Row[]}){
+  const {doc,y}=page(str(profile,'business')||'DARBAR',[
+    str(profile,'phone'),'Temporary Bill',str(event,'event_date'),
+    str(palace,'name')+' · '+str(event,'name')
+  ]);
+  autoTable(doc,{...theme,startY:y,head:[['Item','Cost']],body:items.map(row=>[clean(row.name),amount(lineAmount(row))]),
+    columnStyles:{0:{cellWidth:135},1:{halign:'right'}},margin:{left:14,right:14}});
+  autoTable(doc,{...theme,showHead:'never',body:[['Total',amount(sum(items,lineAmount))]],pageBreak:'avoid',columnStyles:{0:{cellWidth:135},1:{halign:'right'}}});
+  doc.save('DARBAR-notepad-'+str(event,'event_date')+'.pdf');
+}
 function page(title:string,lines:string[]){
   const doc=new jsPDF({format:'a4'});
   doc.setTextColor('#222D52');
