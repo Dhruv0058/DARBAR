@@ -10,7 +10,7 @@ test('Owner isolation, approved wages, payment retry, bill snapshot and revocabl
     await db.exec(`
       create role anon; create role authenticated; create role service_role bypassrls;
       create schema auth; create schema storage;
-      create table auth.users(id uuid primary key);
+      create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz);
       create function auth.uid() returns uuid language sql as
         'select nullif(current_setting(''request.uid'',true),'''')::uuid';
       create function auth.jwt() returns jsonb language sql as
@@ -24,15 +24,22 @@ test('Owner isolation, approved wages, payment retry, bill snapshot and revocabl
     const directory=new URL('../supabase/migrations/',import.meta.url);
     for(const file of (await readdir(directory)).sort()) await db.exec(await readFile(new URL(file,directory),'utf8'));
     const owner=randomUUID(), other=randomUUID(), palace=randomUUID(),event=randomUUID(),worker=randomUUID(),assignment=randomUUID(),payment=randomUUID(),bill=randomUUID();
-    await db.query('insert into auth.users values($1),($2)',[owner,other]);
+    await db.query("insert into auth.users values($1,'fixture-one@example.test',null),($2,'fixture-two@example.test',now())",[owner,other]);
     await db.exec('set role authenticated');
     const identity=async(id,aal)=>db.query("select set_config('request.uid',$1,false),set_config('request.aal',$2,false)",[id,aal]);
     const first=async(sql,args=[])=>(await db.query(sql,args)).rows[0];
     const change=async(table,id,fields,version=null,op=id)=>(await first('select public.apply_change($1,$2,$3,$4,$5) result',[op,table,id,version,JSON.stringify(fields)])).result;
     await identity(owner,'aal1');
     await assert.rejects(change('work_bases',palace,{name:'Fixture'}),/Verification required/);
-    await identity(owner,'aal2');
-    await change('profiles',owner,{name:'Owner fixture',business:'Fixture Catering',username:'fixture_owner'});
+    await db.exec('reset role');
+    await db.query('update auth.users set email_confirmed_at=now() where id=$1',[owner]);
+    await db.exec('set role authenticated');
+    const profile=(await first("select public.complete_profile('Owner fixture','Fixture Catering') result")).result;
+    const repeat=(await first("select public.complete_profile('Another name','Another business') result")).result;
+    assert.equal(repeat.id,owner);
+    assert.equal(repeat.business,profile.business);
+    assert.equal(repeat.version,profile.version);
+    await change('profiles',owner,{username:'fixture_owner'},profile.version,randomUUID());
     await change('work_bases',palace,{name:'Fixture'});
     await change('event_dates',event,{work_base_id:palace,name:'Fixture event',event_date:'2026-12-27',status:'Fixed'});
     await change('workers',worker,{name:'Fixture helper',normalized_phone:'+919000000001',rate:100000,overtime_rate:10000});
@@ -57,7 +64,7 @@ test('Owner isolation, approved wages, payment retry, bill snapshot and revocabl
     assert.equal(cost.amount,101);
     assert.equal((await first('select snapshot from public.bills where id=$1',[bill])).snapshot.misc,0);
     const {result:{token}}=await first('select public.share_record($1,7,null,null) result',[worker]);
-    await identity(other,'aal2');
+    await identity(other,'aal1');
     await assert.rejects(change('profiles',other,{username:'FIXTURE_OWNER'}),/profiles_username_unique/);
     assert.equal((await db.query('select * from public.workers')).rows.length,0);
     await assert.rejects(change('payments',randomUUID(),fields),/foreign key/);
@@ -65,7 +72,7 @@ test('Owner isolation, approved wages, payment retry, bill snapshot and revocabl
     assert.equal((await first('select public.read_share($1) result',[token])).result.balance,50000);
     await assert.rejects(db.query('select * from public.workers'),/permission denied/);
     await db.exec('reset role; set role authenticated');
-    await identity(owner,'aal2');
+    await identity(owner,'aal1');
     await db.query('select public.revoke_shares($1)',[worker]);
     assert.equal((await first('select public.read_share($1) result',[token])).result,null);
     await db.exec('reset role');

@@ -6,17 +6,18 @@ Multi-user catering ledger with private business workspaces. The public landing 
 
 - Site: https://darbar-crew-event-ledger.focusedgrant256.chatgpt.site/
 - Supabase: https://supabase.com/dashboard/project/xcqlmqhlbwwouzesbini
-- Test the HTTPS connection and deployed database schema at `/#/connect`. The hosted build includes the project's public key. A publishable key is intended for the browser. Keep privileged keys, passwords, SMS provider secrets and verification codes private.
+- Test the HTTPS connection and deployed database schema at `/#/connect`. The hosted build includes the project's public key. Keep service-role keys, OAuth client secrets, management tokens and SMTP credentials private.
 
 ## Auth provider setup
 
-The database migrations and the `username-sign-in` and `delete-account` Edge Functions are deployed. Configure the Auth Site URL and allowlist the hosted origin. In the **hosted** Auth email templates, replace Confirm signup, Reset password and Magic Link/OTP with the corresponding files in `supabase/templates`. Each uses `{{ .Token }}` and has no confirmation link. The local CLI configuration does not update hosted settings. If Supabase locks template editing on the current plan, configure custom SMTP or use an authorized Send Email hook. Confirm email should stay enabled.
+Use Google or verified email/password to sign in. No mobile verification or MFA is required by DARBAR. The profile is provisioned atomically after the first verified sign-in. Google users supply missing business details before opening Palaces. Previous Auth IDs, profile usernames and business records are preserved.
 
-Choose either Email or SMS for account confirmation and enter the code in DARBAR. A second SMS code is optional: users who confirm by email can secure the workspace with an authenticator app. Enable TOTP enrollment and verification in Supabase. For SMS, configure a delivery provider, enable Phone Auth with **phone confirmations**, and enable Phone MFA if offered. Test real delivery with an authorized number before advertising SMS support. The form accepts the latest OTP after resending; old links are not part of this flow.
+For the hosted DARBAR project:
 
-Returning users can sign in with their registered email, mobile, or completed profile username, then use their enrolled security factor. Recovery accepts an email or SMS code in DARBAR and also requires the previously enrolled factor before a password change. The username function resolves accounts on the server and returns an Auth session only after the password is accepted. Business access still requires AAL2.
-
-For a different project, apply migrations in order, deploy both Edge Functions, and set `DARBAR_APP_ORIGIN` to the exact hosted URL. Configure the public URL and publishable key in `.env.local` for a dedicated build. Avoid configuring an unrelated production project for tests.
+- Set the Auth Site URL to `https://darbar-crew-event-ledger.focusedgrant256.chatgpt.site` (no trailing slash for these templates). Allowlist that origin's exact `/?auth=callback` and `/?auth=recovery` URLs. Keep email confirmations enabled and Phone Auth and Phone MFA disabled.
+- Create a Google **Web application** OAuth client. Set its authorized JavaScript origin to the live Site origin and its authorized redirect URI to `https://xcqlmqhlbwwouzesbini.supabase.co/auth/v1/callback`. Add its client ID and secret only to the hosted Supabase Google provider configuration. Enable Google after setting the consent screen and authorized testers or publishing the consent screen.
+- Configure an authorized sender and production SMTP in Supabase, check the auth email rate limit, and install `supabase/templates/confirmation.html` and `recovery.html` in hosted Auth. Their app links redeem a short-lived Supabase token after a deliberate Continue action. The default Supabase templates also work on the browser that holds the PKCE verifier when the redirect allowlist is correct.
+- The local Supabase configuration does not apply to the hosted project automatically. `node scripts/configure-production-auth.mjs` applies and reads back the hosted settings if the private environment variables listed by the script are present. Use a scoped Management API token with auth configuration read/write access. Never paste provider secrets into a browser form on DARBAR, into chat, or into Git.
 
 ## Local development and checks
 
@@ -29,11 +30,11 @@ npm run build
 npx playwright test
 ```
 
-Use Node 22.18 or later and Microsoft Edge. The isolated Postgres tests cover owner separation, case-insensitive username uniqueness, account cascades, payment retries and money rounding. Browser tests cover public and protected routes, mobile and desktop widths, account forms, an isolated interactive budget, and a generated PDF. Real email, phone OTP, and recovery require the hosted Auth providers.
+Use Node 22.18 or later and Microsoft Edge. The isolated Postgres tests cover owner separation, verified-email access without MFA, idempotent profile creation, account cascades, payment retries and money rounding. Browser tests cover public and protected routes, viewport sizes, signup and OAuth request construction, expired recovery links, and a generated PDF. Browser request interception tests do not prove external delivery or successful Google identity exchange.
 
 ## Data and devices
 
-Business tables enforce owner and AAL2 policies. Images are private. The browser separates its IndexedDB caches by Supabase project and account. Reconnect, focus and periodic refresh synchronize the same account across devices. Global sign-out revokes refresh tokens. Existing access tokens expire according to the Auth configuration. Account deletion requires AAL2, password confirmation and a typed confirmation. It removes owned images and the Auth identity, with database relationships cascading only for that owner.
+Business tables and private image storage enforce verified-email ownership policies. The browser separates its IndexedDB caches by Supabase project and account. Reconnect, focus and periodic refresh synchronize the same account across devices. Navigations try the network first, Auth callback URLs are never cached, and the precached shell is available offline. Global sign-out revokes refresh tokens. Account deletion requires a verified email session, password reauthentication and a typed confirmation. Google-only users can establish a password through the recovery link before deleting their account. Deletion removes owned images and the Auth identity, with database relationships cascading only for that owner.
 
 ## Design asset
 

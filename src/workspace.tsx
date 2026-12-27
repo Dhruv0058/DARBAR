@@ -1,4 +1,4 @@
-import {useEffect,useState,type FormEvent,type ReactNode} from 'react';
+import {useEffect,useRef,useState,type FormEvent,type ReactNode} from 'react';
 import {useQuery,useQueryClient} from '@tanstack/react-query';
 import {NavLink,Link,Navigate,Route,Routes,useParams,useNavigate} from 'react-router-dom';
 import {Landmark,Users,Wallet,ReceiptText,User,Plus,ChevronRight,Search,Phone,MessageCircle,ArrowLeft,CloudOff,RefreshCw} from 'lucide-react';
@@ -96,6 +96,17 @@ export default function Workspace({session}:{session:Session}){
   },[owner]);
   const data=snapshot.data?overlay(snapshot.data,operations.data??[]):undefined;
   const profile=data?.profiles[0];
+  const profileComplete=Boolean(str(snapshot.data?.profiles[0],'name').trim()&&str(snapshot.data?.profiles[0],'business').trim());
+  const defaultName=String(session.user.user_metadata.name??session.user.user_metadata.full_name??'');
+  const defaultBusiness=String(session.user.user_metadata.business??'');
+  const attemptedProfile=useRef(false);
+  useEffect(()=>{
+    if(!snapshot.data||profileComplete||attemptedProfile.current||!defaultName.trim()||!defaultBusiness.trim()||!navigator.onLine) return;
+    attemptedProfile.current=true;
+    void client!.rpc('complete_profile',{full_name:defaultName,business_name:defaultBusiness}).then(({error})=>{
+      if(!error) void snapshot.refetch();
+    });
+  },[snapshot.data,profileComplete,defaultName,defaultBusiness]);
   useEffect(()=>{
     document.documentElement.dataset.theme=str(profile,'theme')||'system';
     return ()=>{delete document.documentElement.dataset.theme;};
@@ -118,21 +129,16 @@ export default function Workspace({session}:{session:Session}){
     query.clear();
   }
   const state=syncError?'Sync failed':syncing?'Saving…':!online?'Offline':operations.data?.length?'Waiting to sync':'Saved';
-  if(data&&!snapshot.data?.profiles[0]?.username) return <main className="auth"><section className="auth-panel"><Wordmark/><div className="gold-rule"/>
+  if(data&&!profileComplete) return <main className="auth"><section className="auth-panel"><Wordmark/><div className="gold-rule"/>
     <Form title="Set up your workspace" submit="Open my workspace" action={async f=>{
       if(!navigator.onLine) throw Error('Connect to the internet to set up your workspace.');
-      const username=read(f,'username').toLowerCase();
-      if(!/^[a-z][a-z0-9_]{2,29}$/.test(username)) throw Error('Use 3–30 letters, digits or underscores, starting with a letter.');
-      const duplicate=(await queued(owner)).find(op=>op.table==='profiles'&&!!op.error);
-      if(duplicate) await discard(duplicate.id);
-      const fields:Fields={name:read(f,'name'),business:read(f,'business'),username};
+      const {data:record,error}=await client!.rpc('complete_profile',{full_name:read(f,'name'),business_name:read(f,'business')});
+      if(error) throw new Error(error.message);
       const file=f.get('image');
-      if(file instanceof File&&file.size) fields.image=await upload(owner,file);
-      try{await save('profiles',fields,profile,owner);}
-      catch(e){if(e instanceof Error&&e.message.includes('profiles_username_unique')) throw Error('Username already taken. Choose another.');throw e;}
-    }}><Input name="name" label="Full name" value={str(profile,'name')||session.user.user_metadata.name||''} required/>
-      <Input name="business" label="Business name" value={str(profile,'business')||session.user.user_metadata.business||''} required/>
-      <Input name="username" label="Username" value={session.user.user_metadata.username||''} required/>
+      if(file instanceof File&&file.size) await save('profiles',{image:await upload(owner,file)},record as Row,owner);
+      await snapshot.refetch();
+    }}><Input name="name" label="Full name" value={str(profile,'name')||defaultName} required/>
+      <Input name="business" label="Business name" value={str(profile,'business')||defaultBusiness} required/>
       <label>Profile photograph (optional)<input type="file" name="image" accept="image/jpeg,image/png,image/webp"/></label>
     </Form><button onClick={()=>void logout().catch(e=>alert(e.message))}>Sign out</button>
   </section></main>;
@@ -151,7 +157,7 @@ export default function Workspace({session}:{session:Session}){
         <Route path="/helpers/:id" element={<Helpers data={data} save={save} owner={owner}/>}/>
         <Route path="/payments" element={<Payments data={data} save={save} owner={owner}/>}/>
         <Route path="/bills" element={<Bills data={data}/>}/>
-        <Route path="/profile" element={<Profile data={data} save={save} owner={owner} logout={logout} session={session}/>}/>
+        <Route path="/profile" element={<Profile data={data} save={save} owner={owner} logout={logout}/>}/>
         <Route path="*" element={<Navigate to="/palaces" replace/>}/>
       </Routes>}
   </main></div>;
@@ -495,13 +501,11 @@ function Bills({data}:{data:Data}){
   </>;
 }
 
-function Profile({data,save,owner,logout,session}:Context&{logout:(scope?:'local'|'global')=>Promise<void>;session:Session}){
+function Profile({data,save,owner,logout}:Context&{logout:(scope?:'local'|'global')=>Promise<void>}){
   const profile=data.profiles[0];
   const [password,setPassword]=useState(false);
   const [notice,setNotice]=useState('');
-  const [security,setSecurity]=useState(false);
   const [deleting,setDeleting]=useState(false);
-  const [mobile,setMobile]=useState<{number:string;factor?:string;challenge?:string;old?:string[]}>();
   function exportFile(format:'json'|'csv'){
     const cells=(line:unknown[])=>line.map(value=>'"'+String(value??'').replace(/^[=+@-]/,"'$&").replace(/"/g,'""')+'"').join(',');
     const content=format==='json'?JSON.stringify(data,null,2):[
@@ -519,36 +523,7 @@ function Profile({data,save,owner,logout,session}:Context&{logout:(scope?:'local
       for(const name of ['image','logo']){const file=f.get(name);if(file instanceof File&&file.size) fields[name]=await upload(owner,file);}
       await save('profiles',fields,profile,owner);setNotice(navigator.onLine?'Settings updated.':'Settings are waiting to sync.');
     }}><Input name="name" label="Full name" row={profile}/><Input name="business" label="Business name" row={profile}/><Input type="tel" name="phone" label="Business phone" row={profile}/><Input name="address" label="Business address" row={profile}/><Input name="signature" label="Signature name" row={profile}/><Input name="rate" label="Default daily wage (₹)" value={num(profile,'rate')/100}/><Input name="overtime_rate" label="Default overtime rate (₹)" value={num(profile,'overtime_rate')/100}/><Select name="theme" label="Appearance" choices={['system','light','dark']} value={str(profile,'theme')||'system'}/><label>Owner photo<input type="file" name="image" accept="image/jpeg,image/png,image/webp"/></label><label>Business logo<input type="file" name="logo" accept="image/jpeg,image/png,image/webp"/></label></Form>
-    <div className="actions"><button onClick={()=>setPassword(!password)}>Change password</button><button onClick={()=>setSecurity(!security)}>Mobile and two-factor authentication</button><button onClick={()=>exportFile('json')}>Export JSON</button><button onClick={()=>exportFile('csv')}>Export balances CSV</button><button onClick={()=>void logout().catch(e=>setNotice(e.message))}>Sign out</button><button onClick={()=>void logout('global').catch(e=>setNotice(e.message))}>Sign out all devices</button><button onClick={()=>setDeleting(!deleting)}>Delete account</button></div>
-    {security&&<section className="sheet"><h2>Mobile and two-factor authentication</h2><p>Registered mobile: {session.user.phone?'+…'+session.user.phone.slice(-4):'Not set'}. Workspace access requires an enrolled authenticator app or SMS factor.</p>
-      {!mobile&&<Form title="Change registered mobile" submit="Send confirmation code" action={async f=>{
-        const number=phone(read(f,'mobile'));
-        if(number.replace(/^\+/,'')===session.user.phone?.replace(/^\+/,'')) throw Error('Enter a different mobile number.');
-        const {error}=await client!.auth.updateUser({phone:number});
-        if(error) throw error;
-        setMobile({number});
-      }}><Input name="mobile" label="New mobile (+91)" type="tel" required/></Form>}
-      {mobile&&!mobile.factor&&<Form title="Confirm new mobile" submit="Confirm mobile and send MFA code" action={async f=>{
-        const result=await client!.auth.verifyOtp({phone:mobile.number,token:read(f,'code'),type:'phone_change'});
-        if(result.error) throw result.error;
-        const {data,error}=await client!.auth.mfa.listFactors();
-        if(error) throw error;
-        const enrolled=await client!.auth.mfa.enroll({factorType:'phone',phone:mobile.number,friendlyName:'DARBAR mobile '+mobile.number.slice(-4)});
-        if(enrolled.error) throw enrolled.error;
-        const challenged=await client!.auth.mfa.challenge({factorId:enrolled.data.id,channel:'sms'});
-        if(challenged.error) throw challenged.error;
-        setMobile({...mobile,factor:enrolled.data.id,challenge:challenged.data.id,old:data.phone.map(factor=>factor.id)});
-      }}><Input name="code" label="Mobile confirmation code" required/></Form>}
-      {mobile?.factor&&mobile.challenge&&<Form title="Verify the new MFA factor" submit="Finish mobile change" action={async f=>{
-        const {error}=await client!.auth.mfa.verify({factorId:mobile.factor!,challengeId:mobile.challenge!,code:read(f,'code')});
-        if(error) throw error;
-        for(const factorId of mobile.old??[]){
-          const removed=await client!.auth.mfa.unenroll({factorId});
-          if(removed.error) throw removed.error;
-        }
-        setMobile(undefined);setNotice('Registered mobile and SMS factor updated.');
-      }}><Input name="code" label="New MFA code" required/></Form>}
-    </section>}
+    <div className="actions"><button onClick={()=>setPassword(!password)}>Change password</button><button onClick={()=>exportFile('json')}>Export JSON</button><button onClick={()=>exportFile('csv')}>Export balances CSV</button><button onClick={()=>void logout().catch(e=>setNotice(e.message))}>Sign out</button><button onClick={()=>void logout('global').catch(e=>setNotice(e.message))}>Sign out all devices</button><button onClick={()=>setDeleting(!deleting)}>Delete account</button></div>
     {deleting&&<Form title="Permanently delete account" submit="Delete my account" cancel={()=>setDeleting(false)} action={async f=>{
       if((await queued(owner)).length) throw Error('Sync or discard waiting changes before deletion.');
       if(read(f,'confirmation')!=='DELETE') throw Error('Type DELETE to confirm.');

@@ -6,7 +6,7 @@ import {getConnection} from './connection';
 const connection=getConnection();
 export const url = connection?.url;
 export const key = connection?.key;
-export const client = url && key ? createClient(url, key) : null;
+export const client = url && key ? createClient(url, key, {auth:{flowType:'pkce',detectSessionInUrl:false}}) : null;
 export const tables = ['work_bases','event_dates','workers','worker_assignments','payments','payment_allocations','misc_items','profiles','bills','client_payments'] as const;
 export type Table = typeof tables[number];
 type Fields = Record<string, string | number | boolean | null | object>;
@@ -111,9 +111,7 @@ export function sync(owner: string) {
 async function flush(owner: string) {
   if (!navigator.onLine) return;
   const {data: session} = await client!.auth.getSession();
-  if (session.session?.user.id !== owner) throw Error('Sign in again to sync changes.');
-  const {data: assurance} = await client!.auth.mfa.getAuthenticatorAssuranceLevel();
-  if (assurance?.currentLevel !== 'aal2') throw Error('Verify your phone to sync changes.');
+  if (session.session?.user.id !== owner || !session.session.user.email_confirmed_at) throw Error('Sign in with a verified email to sync changes.');
   for (const op of await queued(owner)) {
     if (op.error) continue;
     const { error } = await client!.rpc('apply_change',{

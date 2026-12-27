@@ -14,10 +14,9 @@ Deno.serve(async req=>{
     if(confirmation!=='DELETE'||typeof password!=='string'||password.length<1||password.length>128) return json({error:'Confirmation required'},400);
     const url=Deno.env.get('SUPABASE_URL')!;
     const auth=createClient(url,Deno.env.get('SUPABASE_ANON_KEY')!,{auth:{persistSession:false,autoRefreshToken:false}});
-    const {data:claims}=await auth.auth.getClaims(token);
     const {data:{user},error}=await auth.auth.getUser(token);
-    if(error||!user||claims?.claims.aal!=='aal2'||(!user.email&&!user.phone)) return json({error:'MFA sign-in required'},403);
-    const proof=await auth.auth.signInWithPassword(user.email?{email:user.email,password}:{phone:user.phone!,password});
+    if(error||!user?.email||!user.email_confirmed_at) return json({error:'Verified email sign-in required'},403);
+    const proof=await auth.auth.signInWithPassword({email:user.email,password});
     if(proof.error||proof.data.user?.id!==user.id) return json({error:'Could not verify password'},403);
     const admin=createClient(url,Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,{auth:{persistSession:false,autoRefreshToken:false}});
     const bucket=admin.storage.from('darbar-images');

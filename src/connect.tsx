@@ -16,8 +16,8 @@ export default function Connect(){
       if(!result.installed){setStatus('Supabase is reachable. Apply the DARBAR migrations, then test again.');return;}
       if(import.meta.env.VITE_SUPABASE_URL){setStatus('DARBAR migrations found. This deployment uses its configured project.');return;}
       if(config.url===saved?.url&&config.key===saved?.key){
-        const phoneEnabled=result.settings?.external?.phone===true;
-        setStatus('Connection verified. DARBAR migrations are installed. '+(phoneEnabled?'Phone sign-in is enabled. Test SMS delivery by signing in.':'Enable Phone Auth and configure SMS to verify mobile accounts.'));
+        const googleEnabled=result.settings?.external?.google===true;
+        setStatus('Connection verified. DARBAR migrations are installed. '+(googleEnabled?'Google sign-in is enabled.':'Google sign-in is not enabled in Supabase.'));
         return;
       }
       saveConnection(config);

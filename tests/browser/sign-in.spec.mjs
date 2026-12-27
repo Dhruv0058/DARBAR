@@ -16,13 +16,12 @@ test('The production sign-in fits all target widths and guards business routes',
   await page.getByRole('link',{name:'Forgot Password',exact:true}).click();
   await expect(page.getByLabel('Email address')).toBeVisible();
   await page.getByRole('link',{name:'Create Account',exact:true}).click();
-  await expect(page.getByLabel('Username',{exact:true})).toBeVisible();
   await expect(page.getByLabel('Email address',{exact:true})).toBeVisible();
-  await page.getByRole('button',{name:'SMS',exact:true}).click();
-  await expect(page.getByLabel('Mobile number (+91)',{exact:true})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Continue with Google'})).toBeVisible();
+  await expect(page.getByLabel('Mobile number (+91)',{exact:true})).toHaveCount(0);
 });
 
-test('signup selects the OTP channel, shows request feedback and verifies inline',async({page})=>{
+test('signup sends a verification link request with a PKCE challenge and origin callback',async({page})=>{
   let finishSignup;
   const gate=new Promise(resolve=>{finishSignup=resolve;});
   const sent=[];
@@ -31,50 +30,50 @@ test('signup selects the OTP channel, shows request feedback and verifies inline
     await gate;
     await route.fulfill({status:200,json:{id:'fixture-id',email:'test@example.test',aud:'authenticated',created_at:'2026-12-27T12:00:00Z'}});
   });
-  await page.route('**/auth/v1/verify*',async route=>{
-    sent.push(route.request().postDataJSON());
-    await route.fulfill({status:403,json:{code:'otp_expired',msg:'Token has expired'}});
-  });
   await page.goto('/#/signup');
   await page.getByLabel('Full name').fill('Test Owner');
   await page.getByLabel('Business name').fill('Test Catering');
-  await page.getByLabel('Username',{exact:true}).fill('fixture_owner');
   await page.getByLabel('Email address').fill('test@example.test');
   await page.getByLabel('New password').fill('Fixture-password-123');
   await page.getByLabel('Confirm password').fill('Fixture-password-123');
-  await page.getByRole('button',{name:'Send email code'}).click();
-  await expect(page.getByRole('button',{name:'Requesting code…'})).toBeDisabled();
+  await page.getByRole('button',{name:'Send verification email'}).click();
+  await expect(page.getByRole('button',{name:'Requesting email…'})).toBeDisabled();
   finishSignup();
-  await expect(page.getByRole('heading',{name:'Enter your verification code'})).toBeVisible();
-  await expect(page.getByRole('button',{name:/Resend in/})).toBeDisabled();
+  await expect(page.getByRole('status')).toContainText('open the link in your inbox');
   await expect(page).toHaveURL(/#\/signup$/);
-  await page.getByLabel('Verification code').fill('123456');
-  await page.getByRole('button',{name:'Verify code'}).click();
-  await expect(page.getByRole('alert')).toContainText('incorrect or expired');
-  expect(sent[0]).toMatchObject({email:'test@example.test'});
+  expect(sent[0]).toMatchObject({email:'test@example.test',code_challenge_method:'s256',data:{name:'Test Owner',business:'Test Catering'}});
   expect(sent[0]).not.toHaveProperty('phone');
-  expect(sent[1]).toMatchObject({email:'test@example.test',type:'email',token:'123456'});
 });
 
-test('a requested SMS uses the phone path and never requests an email',async({page})=>{
-  let payload;
-  await page.route('**/auth/v1/signup*',async route=>{
-    payload=route.request().postDataJSON();
-    await route.fulfill({status:400,json:{code:'phone_provider_disabled',msg:'Phone provider disabled'}});
+test('expired recovery link is rejected and a direct reset page cannot change a password',async({page})=>{
+  let verify;
+  await page.route('**/auth/v1/verify',async route=>{
+    verify=route.request().postDataJSON();
+    await route.fulfill({status:403,json:{error_code:'otp_expired',msg:'Token has expired'}});
   });
-  await page.goto('/#/signup');
-  await page.getByLabel('Full name').fill('Test Owner');
-  await page.getByLabel('Business name').fill('Test Catering');
-  await page.getByLabel('Username',{exact:true}).fill('fixture_owner');
-  await page.getByRole('button',{name:'SMS',exact:true}).click();
-  await expect(page.getByRole('button',{name:'SMS',exact:true})).toHaveAttribute('aria-pressed','true');
-  await page.getByLabel('Mobile number (+91)').fill('+919999999999');
-  await page.getByLabel('New password').fill('Fixture-password-123');
-  await page.getByLabel('Confirm password').fill('Fixture-password-123');
-  await page.getByRole('button',{name:'Send SMS code'}).click();
-  await expect(page.getByRole('alert')).toContainText('SMS delivery is unavailable');
-  expect(payload.phone).toBe('+919999999999');
-  expect(payload).not.toHaveProperty('email');
+  await page.goto('/#/reset-password');
+  await expect(page.getByRole('heading',{name:'Request a reset link'})).toBeVisible();
+  await page.goto('/?auth=recovery#token_hash=expired-fixture');
+  expect(verify).toBeUndefined();
+  await page.getByRole('button',{name:'Continue'}).click();
+  await expect(page.getByRole('alert')).toContainText('expired');
+  expect(verify).toMatchObject({token_hash:'expired-fixture',type:'recovery'});
+  await expect(page.getByLabel('New password')).toHaveCount(0);
+});
+
+test('Google initiates a real Supabase authorize URL with PKCE without contacting Google in the test',async({page})=>{
+  let params;
+  await page.route('**/auth/v1/settings',route=>route.fulfill({status:200,json:{external:{google:true}}}));
+  await page.route('**/auth/v1/authorize?*',async route=>{
+    params=new URL(route.request().url()).searchParams;
+    await route.fulfill({status:200,contentType:'text/html',body:'<main>OAuth redirect intercepted by test</main>'});
+  });
+  await page.goto('/#/login');
+  await page.getByRole('button',{name:'Continue with Google'}).click();
+  await expect(page.getByText('OAuth redirect intercepted by test')).toBeVisible();
+  expect(params.get('provider')).toBe('google');
+  expect(params.get('redirect_to')).toBe('http://127.0.0.1:4173/?auth=callback');
+  expect(params.get('code_challenge_method')).toBe('s256');
 });
 
 test('The public landing works from 320 to 1920 pixels and uses an isolated example budget',async({page},info)=>{
