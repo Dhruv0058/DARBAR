@@ -1,0 +1,24 @@
+project_id = "darbar-local"
+
+[auth]
+enabled = true
+enable_signup = true
+enable_anonymous_sign_ins = false
+
+[auth.email]
+enable_signup = true
+enable_confirmations = true
+
+[auth.sms]
+enable_signup = true
+enable_confirmations = true
+
+[auth.mfa.phone]
+enroll_enabled = true
+verify_enabled = true
+
+[functions.username-sign-in]
+verify_jwt = false
+
+[functions.delete-account]
+verify_jwt = false

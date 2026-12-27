@@ -1,15 +1,63 @@
-import React,{useEffect,useMemo,useState} from 'react';
+import {Component,lazy,Suspense,useEffect,useState,type ReactNode} from 'react';
 import {createRoot} from 'react-dom/client';
-import {CalendarDays, Check, ChevronRight, CirclePlus, ClipboardList, IndianRupee, LayoutDashboard, MessageCircle, Moon, Phone, Plus, ReceiptIndianRupee, Search, Settings2, Sun, Users, X} from 'lucide-react';
-import './styles.css';
+import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
+import {HashRouter,Link,useLocation,useNavigate} from 'react-router-dom';
+import type {Session} from '@supabase/supabase-js';
+import Auth from './auth';
+import {client} from './data';
+import './darbar.css';
 
-type Worker={id:number;name:string;role:string;phone:string;rate:number;avatar:string;status:'full'|'half'|'advance'};
-type Event={id:number;venue:string;date:string;people:number;workers:Worker[];misc:{item:string;amount:number}[]};
-const seedWorkers:Worker[]=[{id:1,name:'Ramesh Kumar',role:'Head Cook',phone:'+91 98765 43210',rate:1800,avatar:'RK',status:'full'},{id:2,name:'Sanjay Singh',role:'Tandoor',phone:'+91 98765 11772',rate:1400,avatar:'SS',status:'full'},{id:3,name:'Imran Khan',role:'Service',phone:'+91 98765 88109',rate:1100,avatar:'IK',status:'half'},{id:4,name:'Mohan Lal',role:'Service',phone:'+91 98765 30912',rate:1100,avatar:'ML',status:'advance'}];
-const initial:Event={id:1,venue:'City Palace',date:'2025-01-18',people:450,workers:seedWorkers,misc:[{item:'Coal & firewood',amount:2400},{item:'Flowers & welcome',amount:1800},{item:'Transport',amount:1200}]};
-function App(){const [dark,setDark]=useState(false);const [event,setEvent]=useState<Event>(()=>JSON.parse(localStorage.getItem('darbar-event')||JSON.stringify(initial)));const [tab,setTab]=useState('Overview');const [search,setSearch]=useState('');const [saved,setSaved]=useState(false);const [modal,setModal]=useState(false);
-useEffect(()=>{localStorage.setItem('darbar-event',JSON.stringify(event));},[event]);
-const wages=useMemo(()=>event.workers.reduce((s,w)=>s+(w.status==='half'?w.rate/2:w.rate),0),[event]);const misc=event.misc.reduce((s,i)=>s+i.amount,0);const total=wages+misc;
-const updateStatus=(id:number,status:Worker['status'])=>setEvent(e=>({...e,workers:e.workers.map(w=>w.id===id?{...w,status}:w)}));
-return <div className={dark?'app dark':'app'}><aside className="sidebar"><div className="brand"><span>DC</span><div><b>Darbar Crew</b><small>Event ledger</small></div></div><nav>{[['Overview',LayoutDashboard],['Head Bases',CalendarDays],['Workers',Users],['Payments',IndianRupee],['Settings',Settings2]].map(([label,Icon])=><button className={tab===label?'active':''} onClick={()=>setTab(label as string)} key={label as string}><Icon size={18}/>{label as string}</button>)}</nav><div className="side-foot"><div className="sync"><i></i><span><b>All changes saved</b><small>Offline ready</small></span></div><button className="theme" onClick={()=>setDark(!dark)}>{dark?<Sun size={17}/>:<Moon size={17}/>} {dark?'Light mode':'Dark mode'}</button></div></aside><main><header><div className="mobile-brand">DC <span>Darbar Crew</span></div><div className="search"><Search size={17}/><input placeholder="Search workers, venues..." value={search} onChange={e=>setSearch(e.target.value)}/></div><div className="head-actions"><button className="icon-btn" onClick={()=>setDark(!dark)}>{dark?<Sun size={18}/>:<Moon size={18}/>}</button><div className="profile"><span>DK</span><div><b>Dinesh Kumar</b><small>Thekedar · Jaipur</small></div></div></div></header><section className="content"><div className="welcome"><div><p className="eyebrow">SATURDAY, 18 JANUARY 2025</p><h1>Good morning, Dinesh.</h1><p className="sub">Your palace kitchen is taking shape.</p></div><button className="primary" onClick={()=>setModal(true)}><Plus size={18}/> Add worker</button></div><div className="event-strip"><div className="event-title"><span className="palace-mark">✦</span><div><small>ACTIVE EVENT · IN 3 DAYS</small><h2>{event.venue}</h2></div></div><div className="event-meta"><span><CalendarDays size={16}/>18 Jan 2025</span><span><Users size={16}/>{event.people} guests</span><ChevronRight size={19}/></div></div><div className="stats"><div><span>CREW COST</span><strong>₹{wages.toLocaleString()}</strong><small>4 helpers assigned</small></div><div><span>MISC. EXPENSES</span><strong>₹{misc.toLocaleString()}</strong><small>{event.misc.length} items noted</small></div><div className="accent"><span>ESTIMATED TOTAL</span><strong>₹{total.toLocaleString()}</strong><small>Live event snapshot</small></div></div><div className="grid"><section className="panel crew"><div className="panel-head"><div><h3>Assigned crew</h3><p>Everyone checked in for this event</p></div><button className="text-btn" onClick={()=>setModal(true)}>Manage crew <ChevronRight size={16}/></button></div><div className="worker-list">{event.workers.filter(w=>w.name.toLowerCase().includes(search.toLowerCase())).map(w=><div className="worker" key={w.id}><div className="avatar">{w.avatar}</div><div className="worker-main"><b>{w.name}</b><small>{w.role} · <a href={'tel:'+w.phone}><Phone size={12}/> {w.phone}</a></small></div><div className="shift"><button className={w.status==='full'?'selected':''} onClick={()=>updateStatus(w.id,'full')}>Full</button><button className={w.status==='half'?'selected':''} onClick={()=>updateStatus(w.id,'half')}>Half</button><button className={w.status==='advance'?'selected':''} onClick={()=>updateStatus(w.id,'advance')}>Adv.</button></div><strong className="rate">₹{(w.status==='half'?w.rate/2:w.rate).toLocaleString()}</strong><button className="wa"><MessageCircle size={17}/></button></div>)}</div></section><section className="panel notes"><div className="panel-head"><div><h3>Misc. notepad</h3><p>Small costs, kept in one place</p></div><button className="circle" onClick={()=>setEvent(e=>({...e,misc:[...e.misc,{item:'New item',amount:0}]}))}><CirclePlus size={19}/></button></div><div className="note-table"><div className="note-row head"><span>ITEM</span><span>AMOUNT</span></div>{event.misc.map((m,i)=><div className="note-row" key={i}><input value={m.item} onChange={e=>setEvent(x=>({...x,misc:x.misc.map((n,j)=>j===i?{...n,item:e.target.value}:n)}))}/><label>₹<input type="number" value={m.amount} onChange={e=>setEvent(x=>({...x,misc:x.misc.map((n,j)=>j===i?{...n,amount:+e.target.value}:n)}))}/></label></div>)}</div><div className="note-total"><span>Notepad total</span><b>₹{misc.toLocaleString()}</b></div><button className="bill" onClick={()=>{setSaved(true);setTimeout(()=>setSaved(false),1800)}}>{saved?<><Check size={17}/> Bill ready</>:<><ReceiptIndianRupee size={17}/> Generate temporary bill</>}</button></section></div><div className="bottom-bar"><button className="active"><LayoutDashboard size={18}/>Overview</button><button><CalendarDays size={18}/>Dates</button><button><Users size={18}/>Crew</button><button><IndianRupee size={18}/>Ledger</button></div></section></main>{modal&&<div className="modal-backdrop"><div className="modal"><button className="close" onClick={()=>setModal(false)}><X size={19}/></button><p className="eyebrow">CREW ROSTER</p><h2>Add a helper</h2><p className="sub">Save them once, reuse them at every palace.</p><input placeholder="Full name"/><input placeholder="Role or speciality"/><input placeholder="Phone number"/><div className="modal-row"><input placeholder="Per-day salary"/><button className="primary" onClick={()=>setModal(false)}>Save worker</button></div></div></div>}</div>}
-createRoot(document.getElementById('root')!).render(<App/>);
+const Workspace=lazy(()=>import('./workspace'));
+const Shared=lazy(()=>import('./shared'));
+const Landing=lazy(()=>import('./landing'));
+const Connect=lazy(()=>import('./connect'));
+const query=new QueryClient({defaultOptions:{queries:{retry:1,staleTime:20000}}});
+class Boundary extends Component<{children:ReactNode},{failed:boolean}> {
+  state={failed:false};
+  static getDerivedStateFromError(){return {failed:true};}
+  render(){return this.state.failed?<main className="auth"><div className="auth-panel"><h1>DARBAR</h1><p>Could not open the application.</p><button onClick={()=>location.reload()}>Reload</button></div></main>:this.props.children;}
+}
+function App(){
+  const {pathname}=useLocation();
+  const navigate=useNavigate();
+  const sharedToken=location.hash.startsWith('#/record/')?location.hash.slice(9):null;
+  const [session,setSession]=useState<Session|null>(null);
+  const [authorized,setAuthorized]=useState(false);
+  const [loading,setLoading]=useState(Boolean(client));
+  const [recovering,setRecovering]=useState(()=>new URLSearchParams(location.hash.slice(1)).get('type')==='recovery');
+  useEffect(()=>{
+    if(!client||sharedToken) return;
+    let timer:ReturnType<typeof setTimeout>;
+    let alive=true;
+    const {data}=client.auth.onAuthStateChange((event,next)=>{
+      clearTimeout(timer);
+      setSession(next);
+      if(event==='PASSWORD_RECOVERY') setRecovering(true);
+      if(!next&&event==='SIGNED_OUT') setRecovering(false);
+      if(!next||event==='PASSWORD_RECOVERY') setAuthorized(false);
+      timer=setTimeout(async()=>{
+        if(next && event!=='PASSWORD_RECOVERY'){
+          const result=await client!.auth.mfa.getAuthenticatorAssuranceLevel();
+          if(alive) setAuthorized(result.data?.currentLevel==='aal2');
+        }
+        if(alive) setLoading(false);
+      },0);
+    });
+    return ()=>{alive=false;clearTimeout(timer);data.subscription.unsubscribe();};
+  },[]);
+  useEffect(()=>{
+    if(session&&authorized&&!recovering&&['/','/login','/signup','/forgot-password'].includes(pathname)) navigate('/palaces',{replace:true});
+  },[session,authorized,recovering,pathname,navigate]);
+  if(sharedToken) return <Suspense fallback={<div className="loading">Opening statement…</div>}><Shared token={sharedToken}/></Suspense>;
+  if(loading) return <div className="loading" role="status">Opening DARBAR…</div>;
+  if(!session&&pathname==='/') return <Suspense fallback={null}><Landing/></Suspense>;
+  if(!session&&pathname==='/connect') return <Suspense fallback={null}><Connect/></Suspense>;
+  if(!session&&['/privacy','/terms'].includes(pathname)) return <main className="main policy">
+    <Link to="/">Back to DARBAR</Link>
+    <h1>{pathname==='/privacy'?'Privacy':'Terms of use'}</h1>
+    {pathname==='/privacy'?<><p>Account and business records are stored in the configured Supabase project. Authorized devices can keep a local copy to support offline work.</p><p>A helper statement link can be opened by anyone who has it until it expires or is revoked. You can export business data or request account deletion from Profile.</p></>:<><p>Use DARBAR to manage records you are authorized to keep. Check amounts, schedules and recipients before recording payments or sharing statements.</p><p>Retain any records you need before permanently deleting your account.</p></>}
+  </main>;
+  if(!session||!authorized||recovering) return <Auth session={session} recovering={recovering} onReady={()=>setAuthorized(true)}/>;
+  return <Suspense fallback={<div className="loading">Opening workspace…</div>}><Workspace key={session.user.id} session={session}/></Suspense>;
+}
+createRoot(document.getElementById('root')!).render(<Boundary><QueryClientProvider client={query}><HashRouter><App/></HashRouter></QueryClientProvider></Boundary>);
