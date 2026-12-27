@@ -17,8 +17,8 @@ Deno.serve(async req=>{
     const {data:id,error}=await admin.rpc('resolve_darbar_username',{handle:username});
     if(error) return json({error:'Sign-in unavailable'},503);
     const user=id?(await admin.auth.admin.getUserById(id)).data.user:null;
-    const email=user?.email ?? 'unregistered@darbar.invalid';
-    const {data,error:signInError}=await auth.auth.signInWithPassword({email,password});
+    const login=user?.email?{email:user.email,password}:user?.phone?{phone:user.phone,password}:{email:'unregistered@darbar.invalid',password};
+    const {data,error:signInError}=await auth.auth.signInWithPassword(login);
     if(signInError?.status===429) return json({error:'Try again later'},429);
     if(!user||!data.session||signInError||data.user?.id!==id) return reject();
     return json({access_token:data.session.access_token,refresh_token:data.session.refresh_token},200);

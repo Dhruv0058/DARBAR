@@ -17,6 +17,22 @@ enable_confirmations = true
 enroll_enabled = true
 verify_enabled = true
 
+[auth.mfa.totp]
+enroll_enabled = true
+verify_enabled = true
+
+[auth.email.template.confirmation]
+subject = "Your DARBAR verification code"
+content_path = "./supabase/templates/confirmation.html"
+
+[auth.email.template.recovery]
+subject = "Your DARBAR password reset code"
+content_path = "./supabase/templates/recovery.html"
+
+[auth.email.template.magic_link]
+subject = "Your DARBAR sign-in code"
+content_path = "./supabase/templates/magic-link.html"
+
 [functions.username-sign-in]
 verify_jwt = false
 

@@ -1,4 +1,4 @@
-import {Component,lazy,Suspense,useEffect,useState,type ReactNode} from 'react';
+import {Component,lazy,Suspense,useEffect,useRef,useState,type ReactNode} from 'react';
 import {createRoot} from 'react-dom/client';
 import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
 import {HashRouter,Link,useLocation,useNavigate} from 'react-router-dom';
@@ -57,7 +57,21 @@ function App(){
     <h1>{pathname==='/privacy'?'Privacy':'Terms of use'}</h1>
     {pathname==='/privacy'?<><p>Account and business records are stored in the configured Supabase project. Authorized devices can keep a local copy to support offline work.</p><p>A helper statement link can be opened by anyone who has it until it expires or is revoked. You can export business data or request account deletion from Profile.</p></>:<><p>Use DARBAR to manage records you are authorized to keep. Check amounts, schedules and recipients before recording payments or sharing statements.</p><p>Retain any records you need before permanently deleting your account.</p></>}
   </main>;
-  if(!session||!authorized||recovering) return <Auth session={session} recovering={recovering} onReady={()=>setAuthorized(true)}/>;
+  if(!session||!authorized||recovering) return <Auth session={session} recovering={recovering} onReady={()=>setAuthorized(true)} onRecovery={setRecovering}/>;
   return <Suspense fallback={<div className="loading">Opening workspace…</div>}><Workspace key={session.user.id} session={session}/></Suspense>;
 }
-createRoot(document.getElementById('root')!).render(<Boundary><QueryClientProvider client={query}><HashRouter><App/></HashRouter></QueryClientProvider></Boundary>);
+function TapFeedback({children}:{children:ReactNode}){
+  const lastTap=useRef(new WeakMap<HTMLElement,ReturnType<typeof setTimeout>>());
+  return <div style={{display:'contents'}} onClickCapture={event=>{
+    if(!(event.target instanceof Element)) return;
+    const target=event.target.closest<HTMLElement>('button:not(:disabled), .button, .auth-tabs a, .sidebar nav a');
+    if(!target||target.getAttribute('aria-disabled')==='true') return;
+    const previous=lastTap.current.get(target);
+    if(previous) clearTimeout(previous);
+    target.classList.remove('darbar-tapped');
+    void target.offsetWidth;
+    target.classList.add('darbar-tapped');
+    lastTap.current.set(target,setTimeout(()=>target.classList.remove('darbar-tapped'),240));
+  }}>{children}</div>;
+}
+createRoot(document.getElementById('root')!).render(<Boundary><QueryClientProvider client={query}><HashRouter><TapFeedback><App/></TapFeedback></HashRouter></QueryClientProvider></Boundary>);
