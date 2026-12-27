@@ -9,8 +9,8 @@ export function Wordmark(){
 }
 
 type Stage='login'|'signup'|'forgot'|'resend'|'reset';
-const titles={login:'Sign In',signup:'Create Account',forgot:'Forgot Password',resend:'Resend verification email',reset:'Set a new password'};
-const actions={login:'Sign in',signup:'Send verification email',forgot:'Send password reset email',resend:'Resend verification email',reset:'Save password'};
+const titles={login:'Sign In',signup:'Create Account',forgot:'Forgot Password',resend:'Verify Email',reset:'Set a new password'};
+const actions={login:'Sign in',signup:'Create account',forgot:'Send password reset email',resend:'Send verification code',reset:'Save password'};
 export const callbackURL=(mode:'callback'|'recovery')=>new URL('/?auth='+mode,location.origin).href;
 const emailValue=(value:string)=>value.trim().toLowerCase();
 
@@ -22,7 +22,7 @@ export function AuthFrame({title,children,links=true}:{title:string;children:Rea
 }
 function message(e:unknown){
   const authError=e as {code?:string;status?:number;message?:string};
-  if(authError?.code==='email_not_confirmed') return 'Verify your email first. You can request a fresh verification link below.';
+  if(authError?.code==='email_not_confirmed') return 'Verify your email with the 6-digit code first. You can request a new code below.';
   if(authError?.status===429) return 'Too many requests. Wait before requesting a new email.';
   if(['email_address_not_authorized','over_email_send_rate_limit','email_provider_disabled'].includes(authError?.code??'')) return 'Email delivery is restricted by the Supabase project. Try again later or contact the project administrator.';
   if(authError?.code==='invalid_credentials') return 'That email and password did not match. Try again or reset your password.';
@@ -39,7 +39,12 @@ export default function Auth({recovery,onReset}:{recovery:Session|null;onReset:(
   const [error,setError]=useState('');
   const [notice,setNotice]=useState('');
   const [email,setEmail]=useState('');
+  const [verifyEmail,setVerifyEmail]=useState('');
+  const [verifyType,setVerifyType]=useState<'signup'|'recovery'>('signup');
+  const [recoveryOtp,setRecoveryOtp]=useState<Session|null>(null);
   const [lastSent,setLastSent]=useState(0);
+  const activeRecovery=recovery??recoveryOtp;
+  const effectiveStage:Stage=activeRecovery?'reset':stage;
   const passwords=stage==='login'||stage==='signup'||stage==='reset';
   async function run(label:string,work:()=>Promise<void>){
     if(lock.current) return;
@@ -71,45 +76,82 @@ export default function Auth({recovery,onReset}:{recovery:Session|null;onReset:(
         navigate('/palaces',{replace:true});
         return;
       }
-      if(stage==='reset'){
+      if(effectiveStage==='reset'){
         if(password!==value('confirm')) throw Error('Passwords must match.');
         const {data}=await client!.auth.getSession();
-        if(!recovery||data.session?.user.id!==recovery.user.id||data.session.access_token!==recovery.access_token){
-          throw Error('This recovery session has expired. Request a new password reset email.');
+        if(!activeRecovery||data.session?.user.id!==activeRecovery.user.id||data.session.access_token!==activeRecovery.access_token){
+          throw Error('This recovery session has expired. Request a new password reset code.');
         }
         const {error}=await client!.auth.updateUser({password});
         if(error) throw error;
         const result=await client!.auth.signOut({scope:'global'});
         if(result.error) throw result.error;
+        setRecoveryOtp(null);
         onReset();
         navigate('/login',{replace:true});
         setNotice('Password updated. Sign in with your new password.');
         return;
+      }
+      if(verifyEmail){
+        const token=value('otp').trim();
+        if(!/^\d{6}$/.test(token)) throw Error('Enter the 6-digit code from your email.');
+        const {data,error}=await client!.auth.verifyOtp({email:verifyEmail,token,type:verifyType});
+        if(error) throw error;
+        if(data.session){
+          if(verifyType==='recovery'){setVerifyEmail('');setRecoveryOtp(data.session);return;}
+          navigate('/palaces',{replace:true});return;
+        }
+        throw Error('Verification succeeded, but no session was created. Try signing in.');
       }
       const address=emailValue(email);
       if(Date.now()-lastSent<60000) throw Error('Wait one minute before requesting another email.');
       if(stage==='signup'){
         if(password!==value('confirm')) throw Error('Passwords must match.');
         const {data,error}=await client!.auth.signUp({email:address,password,options:{
-          emailRedirectTo:callbackURL('callback'),data:{name:value('name').trim(),business:value('business').trim()}
+          data:{name:value('name').trim(),business:value('business').trim()}
         }});
         if(error) throw error;
         if(data.session){navigate('/palaces',{replace:true});return;}
-        setNotice('If this address needs verification, open the link in your inbox. Already verified? Sign in.');
+        setVerifyType('signup');
+        setVerifyEmail(address);
+        setNotice('Enter the 6-digit code sent to your email to verify and sign in.');
       }else if(stage==='forgot'){
-        const {error}=await client!.auth.resetPasswordForEmail(address,{redirectTo:callbackURL('recovery')});
+        const {error}=await client!.auth.resetPasswordForEmail(address);
         if(error) throw error;
-        setNotice('If an account exists, check your inbox for a password reset link.');
+        setVerifyType('recovery');
+        setVerifyEmail(address);
+        setNotice('If an account exists, enter the 6-digit reset code sent to your inbox.');
       }else{
-        const {error}=await client!.auth.resend({type:'signup',email:address,options:{emailRedirectTo:callbackURL('callback')}});
+        const {error}=await client!.auth.resend({type:'signup',email:address});
         if(error) throw error;
-        setNotice('If this address still needs verification, check your inbox for a new link.');
+        setVerifyType('signup');
+        setVerifyEmail(address);
+        setNotice('If this address still needs verification, enter the 6-digit code sent to your inbox.');
       }
       setLastSent(Date.now());
     });
   }
-  return <AuthFrame title={titles[stage]} links={!recovery}>
-    <form className="auth-form" key={stage} onSubmit={submit} aria-busy={!!busy}>
+  if(verifyEmail&&!activeRecovery){
+    return <AuthFrame title={verifyType==='recovery'?'Reset Password':'Verify Email'} links={!recovery}>
+      <form className="auth-form" key="verify" onSubmit={submit} aria-busy={!!busy}>
+        <p className="muted">Code sent to <strong>{verifyEmail}</strong></p>
+        <label>6-digit verification code<input name="otp" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} placeholder="000000" required/></label>
+        {notice&&<p role="status" className="auth-success"><Check size={18}/>{notice}</p>}
+        {error&&<p role="alert" className="error">{error}</p>}
+        <button className="primary" disabled={!!busy||!client}>{busy&&<LoaderCircle className="auth-spinner" size={18}/>}<span>{busy||'Verify & sign in'}</span></button>
+        <button type="button" className="secondary-cta" disabled={!!busy||!client} onClick={()=>void run('Sending code…',async()=>{
+          if(Date.now()-lastSent<60000) throw Error('Wait one minute before requesting another email.');
+          const {error}=verifyType==='recovery'?await client!.auth.resetPasswordForEmail(verifyEmail):await client!.auth.resend({type:'signup',email:verifyEmail});
+          if(error) throw error;
+          setLastSent(Date.now());
+          setNotice('A new 6-digit code was sent to your inbox.');
+        })}>Resend code</button>
+        <button type="button" className="secondary-cta" disabled={!!busy} onClick={()=>{setVerifyEmail('');setError('');setNotice('');}}>Use a different email</button>
+      </form>
+    </AuthFrame>;
+  }
+  return <AuthFrame title={titles[effectiveStage]} links={!activeRecovery}>
+    <form className="auth-form" key={effectiveStage} onSubmit={submit} aria-busy={!!busy}>
       {(stage==='signup'||stage==='login')&&<button type="button" onClick={google} disabled={!!busy||!client}>{busy==='Connecting to Google…'?<LoaderCircle size={18} className="auth-spinner"/>:<svg aria-hidden width="18" height="18" viewBox="0 0 48 48"><path fill="#4285F4" d="M43 24c0-1.2-.1-2.4-.3-3.5H24v7.2h10.7a9 9 0 0 1-4 5.8v4.8h6.5c3.8-3.4 5.8-8.4 5.8-14.3Z"/><path fill="#34A853" d="M24 44c5.4 0 10-1.8 13.2-5.7l-6.5-4.8c-1.8 1.2-4 1.9-6.7 1.9-5.2 0-9.6-3.5-11.2-8.2H6.1v5c3.3 7 10 11.8 17.9 11.8Z"/><path fill="#FBBC05" d="M12.8 27.2a12 12 0 0 1 0-7.6v-5H6.1a19.8 19.8 0 0 0 0 17.6Z"/><path fill="#EA4335" d="M24 12c3 0 5.5 1 7.5 3l5.7-5.7A19.2 19.2 0 0 0 24 4C16 4 9.4 8.4 6.1 14.6l6.7 5c1.6-4.5 6-7.6 11.2-7.6Z"/></svg>}{busy==='Connecting to Google…'?busy:'Continue with Google'}</button>}
       {stage==='signup'&&<><label>Full name<input name="name" autoComplete="name" maxLength={160} required/></label><label>Business name<input name="business" autoComplete="organization" maxLength={160} required/></label></>}
       {stage!=='reset'&&<label>Email address<input name="email" type="email" value={email} onChange={e=>setEmail(e.target.value)} autoComplete="email" required/></label>}

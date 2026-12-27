@@ -11,13 +11,17 @@ Deno.serve(async req=>{
     const token=req.headers.get('authorization')?.match(/^Bearer (.+)$/i)?.[1];
     if(!token) return json({error:'Sign in required'},401);
     const {password,confirmation}=await req.json();
-    if(confirmation!=='DELETE'||typeof password!=='string'||password.length<1||password.length>128) return json({error:'Confirmation required'},400);
+    if(confirmation!=='DELETE') return json({error:'Confirmation required'},400);
     const url=Deno.env.get('SUPABASE_URL')!;
     const auth=createClient(url,Deno.env.get('SUPABASE_ANON_KEY')!,{auth:{persistSession:false,autoRefreshToken:false}});
     const {data:{user},error}=await auth.auth.getUser(token);
     if(error||!user?.email||!user.email_confirmed_at) return json({error:'Verified email sign-in required'},403);
-    const proof=await auth.auth.signInWithPassword({email:user.email,password});
-    if(proof.error||proof.data.user?.id!==user.id) return json({error:'Could not verify password'},403);
+    const hasPassword=user.identities?.some(i=>i.provider==='email')??user.app_metadata?.provider==='email';
+    if(hasPassword){
+      if(typeof password!=='string'||password.length<1||password.length>128) return json({error:'Password required'},400);
+      const proof=await auth.auth.signInWithPassword({email:user.email,password});
+      if(proof.error||proof.data.user?.id!==user.id) return json({error:'Could not verify password'},403);
+    }
     const admin=createClient(url,Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,{auth:{persistSession:false,autoRefreshToken:false}});
     const bucket=admin.storage.from('darbar-images');
     for(;;){
