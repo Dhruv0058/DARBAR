@@ -223,10 +223,10 @@ function Schedule({data,save}:Context){
   </>;
 }
 
-function HelperForm({owner,save,row,cancel,done,profile}:{owner:string;save:Save;row?:Row;cancel:()=>void;done:(id:string)=>Promise<void>;profile?:Row}){
+function HelperForm({owner,save,row,cancel,done}:{owner:string;save:Save;row?:Row;cancel:()=>void;done:(id:string)=>Promise<void>;profile?:Row}){
   return <Form title={row?'Edit helper':'Add helper'} cancel={cancel} action={async f=>{
     const fields:Fields={name:read(f,'name'),normalized_phone:read(f,'normalized_phone')?phone(read(f,'normalized_phone')):null,
-      whatsapp:read(f,'whatsapp')?phone(read(f,'whatsapp')):null,rate:formMoney(f,'rate'),
+      whatsapp:read(f,'whatsapp')?phone(read(f,'whatsapp')):null,rate:0,
       category:read(f,'category'),address:read(f,'address'),notes:read(f,'notes')};
     const file=f.get('image');
     if(file instanceof File&&file.size) fields.image=await upload(owner,file);
@@ -234,7 +234,6 @@ function HelperForm({owner,save,row,cancel,done,profile}:{owner:string;save:Save
   }}>
     <Input name="name" label="Full name" row={row} required/><Input name="normalized_phone" label="Mobile number (optional)" row={row} type="tel"/>
     <Input name="whatsapp" label="WhatsApp number" row={row} type="tel"/>
-    <Input name="rate" label="Default daily wage (₹, optional)" value={(num(row??profile,'rate')/100)||''}/>
     <Input name="category" label="Category" row={row}/><Input name="address" label="Address" row={row}/><Input name="notes" label="Notes" row={row}/>
     <label>Choose photo<input name="image" type="file" accept="image/jpeg,image/png,image/webp"/></label>
   </Form>;
@@ -390,11 +389,9 @@ function Helpers({data,save,owner}:Context){
   const [panel,setPanel]=useState('Work history');
   const [month,setMonth]=useState('');
   const [share,setShare]=useState(false);
-  const [recordLink,setRecordLink]=useState('');
   if(id&&!worker) return <Navigate to="/helpers" replace/>;
   const b=worker?balance(data,worker.id):null;
   const navigatorNumber=str(worker,'whatsapp')||str(worker,'normalized_phone');
-  const message=worker&&b?`Namaste ${worker.name},\n\nAapki payment details:\nTotal Kamai: ${money(b.total)}\nPayment: ${money(b.paid)}\nBaaki: ${money(b.pending)}`:'';
   const rows=data.workers.filter(r=>Boolean(r.archived)===archive&&[r.name,r.normalized_phone].join(' ').toLowerCase().includes(search.toLowerCase()))
     .sort((a,b)=>sort==='Highest balance'?balance(data,b.id).pending-balance(data,a.id).pending:sort==='Recently added'?str(b,'created_at').localeCompare(str(a,'created_at')):str(a,'name').localeCompare(str(b,'name')));
   return <>
@@ -402,34 +399,40 @@ function Helpers({data,save,owner}:Context){
     {edit&&<HelperForm owner={owner} save={save} row={worker} profile={data.profiles[0]} cancel={()=>setEdit(false)} done={async()=>setEdit(false)}/>}
     {worker&&b?<><div className="identity"><Avatar row={worker}/><div><strong>H-{str(worker,'helper_number').padStart(4,'0')}</strong><p><a href={'tel:'+str(worker,'normalized_phone')}>{str(worker,'normalized_phone')}</a></p></div></div>
       <dl className="ledger"><dt>Earned</dt><dd>{money(b.total)}</dd><dt>Paid</dt><dd>{money(b.paid)}</dd><dt>{b.pending<0?'Credit carried forward':'Pending'}</dt><dd>{money(Math.abs(b.pending))}</dd><dt>Full days</dt><dd>{b.work.filter(r=>r.attendance==='Full Day').length}</dd></dl>
-      <div className="actions"><button className="primary" onClick={()=>setPay(!pay)}>Record payment</button><a className="button" href={'tel:'+str(worker,'normalized_phone')}>Call</a><a className="button" href={whatsapp(navigatorNumber,message)} target="_blank" rel="noreferrer">WhatsApp</a><a className="button" href={'sms:'+navigatorNumber+'?body='+encodeURIComponent(message)}>SMS</a><button onClick={()=>void navigator.clipboard.writeText(message).catch(()=>alert('Could not copy message.'))}>Copy message</button><button onClick={()=>void pdf().then(m=>m.statement(worker,data,month)).catch(e=>alert(e.message))}>Download statement</button></div>
+      <div className="actions"><button className="primary" onClick={()=>setPay(!pay)}>Record payment</button><a className="button" href={'tel:'+str(worker,'normalized_phone')}>Call</a><button onClick={()=>setShare(!share)}>Share Helper Record</button><button onClick={()=>void pdf().then(m=>m.statement(worker,data,month)).catch(e=>alert(e.message))}>Download statement</button></div>
       {pay&&<PaymentForm data={data} save={save} worker={worker} cancel={()=>setPay(false)}/>}
-      <div className="actions"><button onClick={()=>setShare(!share)}>Share record</button><button onClick={async()=>{
-        if(!confirm('Revoke every shared link for this helper?')) return;
-        const {error}=await client!.rpc('revoke_shares',{worker:worker.id});
-        if(error) alert(error.message);else setRecordLink('');
-      }}>Revoke links</button></div>
-      {share&&<Form title="Create a private record link" cancel={()=>setShare(false)} action={async f=>{
-        const {data:result,error}=await client!.rpc('share_record',{worker:worker.id,days:Number(read(f,'days')),starts:read(f,'starts')||null,ends:read(f,'ends')||null});
-        if(error) throw error;
-        setRecordLink(location.origin+'/#/record/'+result.token);setShare(false);
-      }}><Input name="starts" label="From date (optional)" type="date"/><Input name="ends" label="To date (optional)" type="date"/><Input name="days" label="Expires after days (1–30)" type="number" required value={7}/></Form>}
-      {recordLink&&<div className="actions"><button onClick={()=>void navigator.clipboard.writeText(recordLink).catch(()=>alert('Could not copy link.'))}>Copy record link</button><a className="button" target="_blank" rel="noreferrer" href={whatsapp(navigatorNumber,message+'\n\nApna record dekhein:\n'+recordLink)}>Share record on WhatsApp</a></div>}
+      {share&&<section className="sheet"><h2>Share Helper Record</h2><div className="identity"><Avatar row={worker}/><strong>{str(worker,'name')}</strong></div><div className="actions">
+        <button className="primary" onClick={async()=>{
+          const {data:result,error}=await client!.rpc('share_record',{worker:worker.id,days:1,starts:null,ends:null});
+          if(error||!result?.token){alert('WhatsApp nahi khula. SMS try karein.');return;}
+          const link=location.origin+'/#/record/'+result.token;
+          const text=`Namaste ${worker.name}, aapka payment record dekhne ke liye is link par click karein: ${link} Ye link sirf aapke liye hai aur 1 din me band ho jayega. Dhanyavaad.`;
+          location.assign(whatsapp(navigatorNumber,text));
+        }}>WhatsApp</button>
+        <button onClick={async()=>{
+          const {data:result,error}=await client!.rpc('share_record',{worker:worker.id,days:1,starts:null,ends:null});
+          if(error||!result?.token){alert('Could not create link.');return;}
+          const link=location.origin+'/#/record/'+result.token;
+          const text=`Namaste ${worker.name}, aapka payment record dekhne ke liye is link par click karein: ${link} Ye link sirf aapke liye hai aur 1 din me band ho jayega. Dhanyavaad.`;
+          location.assign('sms:'+navigatorNumber+'?body='+encodeURIComponent(text));
+        }}>SMS</button>
+        <button onClick={()=>setShare(false)}>Close</button>
+      </div></section>}
       <div className="segments">{['Work history','Payments','Details'].map(n=><button key={n} aria-pressed={panel===n} onClick={()=>setPanel(n)}>{n}</button>)}</div>
       {panel==='Work history'&&<><label>Filter by month<input type="month" value={month} onChange={e=>setMonth(e.target.value)}/></label>
         <Palette>{b.work.map(r=>{
           const event=data.event_dates.find(e=>e.id===r.event_date_id);
           if(!event||!str(event,'event_date').startsWith(month)) return null;
           const venue=data.work_bases.find(p=>p.id===event.work_base_id);
-          return <Link className="event-link" key={r.id} to={'/events/'+event.id}><span><strong>{str(event,'name')}</strong><small>{str(venue,'name')} · {date(str(event,'event_date'))} · {str(r,'attendance')} · {num(r,'minutes')} min</small></span><b>{money(earned(r))}</b></Link>;
+          return <Link className="event-link" key={r.id} to={'/events/'+event.id}><span><strong>{str(event,'name')}</strong><small>{str(venue,'name')} · {date(str(event,'event_date'))} · {str(r,'attendance')}</small></span><b>{money(earned(r))}</b></Link>;
         })}</Palette></>}
       {panel==='Payments'&&<History data={data} save={save} rows={b.payments}/>}
-      {panel==='Details'&&<><dl className="ledger"><dt>Default daily rate</dt><dd>{money(num(worker,'rate'))}</dd><dt>Overtime rate</dt><dd>{money(num(worker,'overtime_rate'))}</dd><dt>Address</dt><dd>{str(worker,'address')}</dd><dt>Notes</dt><dd>{str(worker,'notes')}</dd></dl><button onClick={()=>void save('workers',{archived:!worker.archived},worker).catch(e=>alert(e.message))}>{worker.archived?'Restore helper':'Archive helper'}</button></>}
+      {panel==='Details'&&<><dl className="ledger"><dt>Address</dt><dd>{str(worker,'address')}</dd><dt>Notes</dt><dd>{str(worker,'notes')}</dd></dl><button onClick={()=>void save('workers',{archived:!worker.archived},worker).catch(e=>alert(e.message))}>{worker.archived?'Restore helper':'Archive helper'}</button></>}
     </>:<>
       <SearchBox label="Search helpers by name or mobile" value={search} onChange={setSearch}/>
       <div className="actions"><select aria-label="Sort helpers" value={sort} onChange={e=>setSort(e.target.value)}>{['Name','Highest balance','Recently added'].map(s=><option key={s}>{s}</option>)}</select><button onClick={()=>setArchive(!archive)}>{archive?'Show active':'Show archived'}</button></div>
       {!rows.length&&<Empty>{search?'No matching helpers':archive?'No archived helpers':'Add your first helper'}</Empty>}
-      <Palette>{rows.map(w=><div className="record" key={w.id}><Link className="record-main" to={'/helpers/'+w.id}><Avatar row={w}/><span><strong>{str(w,'name')}</strong><small>{str(w,'normalized_phone')} · {money(num(w,'rate'))} per day</small></span><b>{money(balance(data,w.id).pending)}</b></Link><a className="icon" aria-label={'Call '+w.name} href={'tel:'+str(w,'normalized_phone')}><Phone size={19}/></a><a className="icon" aria-label={'WhatsApp '+w.name} href={whatsapp(str(w,'whatsapp')||str(w,'normalized_phone'),`Namaste ${w.name}`)} target="_blank" rel="noreferrer"><MessageCircle size={19}/></a></div>)}</Palette>
+      <Palette>{rows.map(w=><div className="record" key={w.id}><Link className="record-main" to={'/helpers/'+w.id}><Avatar row={w}/><span><strong>{str(w,'name')}</strong><small>{str(w,'normalized_phone')}</small></span><b>{money(balance(data,w.id).pending)}</b></Link><a className="icon" aria-label={'Call '+w.name} href={'tel:'+str(w,'normalized_phone')}><Phone size={19}/></a><a className="icon" aria-label={'WhatsApp '+w.name} href={whatsapp(str(w,'whatsapp')||str(w,'normalized_phone'),`Namaste ${w.name}`)} target="_blank" rel="noreferrer"><MessageCircle size={19}/></a></div>)}</Palette>
     </>}
   </>;
 }
@@ -481,10 +484,10 @@ function Profile({data,save,owner}:Context){
   return <><Heading title="Profile"/><div className="identity"><Avatar row={profile}/><strong>{str(profile,'name')||'Owner'}</strong></div>
     {notice&&<p className="notice" role="status">{notice}</p>}
     <Form title="Business settings" action={async f=>{
-      const fields:Fields={name:read(f,'name'),business:read(f,'business'),phone:read(f,'phone')?phone(read(f,'phone')):'',address:read(f,'address'),signature:read(f,'signature'),rate:formMoney(f,'rate'),theme:read(f,'theme')};
+      const fields:Fields={name:read(f,'name'),business:read(f,'business'),phone:read(f,'phone')?phone(read(f,'phone')):'',address:read(f,'address'),signature:read(f,'signature'),rate:0,theme:read(f,'theme')};
       for(const name of ['image','logo']){const file=f.get(name);if(file instanceof File&&file.size) fields[name]=await upload(owner,file);}
       await save('profiles',fields,profile,owner);setNotice(navigator.onLine?'Settings updated.':'Settings are waiting to sync.');
-    }}><Input name="name" label="Full name" row={profile}/><Input name="business" label="Business name" row={profile}/><Input type="tel" name="phone" label="Business phone" row={profile}/><Input name="address" label="Business address" row={profile}/><Input name="signature" label="Signature name" row={profile}/><Input name="rate" label="Default daily wage (₹)" value={num(profile,'rate')/100}/><Select name="theme" label="Appearance" choices={['system','light','dark']} value={str(profile,'theme')||'system'}/><label>Owner photo<input type="file" name="image" accept="image/jpeg,image/png,image/webp"/></label><label>Business logo<input type="file" name="logo" accept="image/jpeg,image/png,image/webp"/></label></Form>
+    }}><Input name="name" label="Full name" row={profile}/><Input name="business" label="Business name" row={profile}/><Input type="tel" name="phone" label="Business phone" row={profile}/><Input name="address" label="Business address" row={profile}/><Input name="signature" label="Signature name" row={profile}/><Select name="theme" label="Appearance" choices={['system','light','dark']} value={str(profile,'theme')||'system'}/><label>Owner photo<input type="file" name="image" accept="image/jpeg,image/png,image/webp"/></label><label>Business logo<input type="file" name="logo" accept="image/jpeg,image/png,image/webp"/></label></Form>
   </>;
 }
 function Account({owner,logout}:{owner:string;logout:(scope?:'local'|'global')=>Promise<void>}){
