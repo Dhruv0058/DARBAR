@@ -238,3 +238,7 @@ button:active:not(:disabled), .button:active:not(:disabled) {
   background: transparent; font-weight: 600; font-size: 16px; cursor: pointer;
 }
 .wage-chip.selected { background: #0F172A; color: #FFFFFF; border-color: #0F172A; }
+
+/* Full-width workspace layout (drawer is pop-out, no fixed sidebar column) */
+.workspace { display: block !important; width: 100%; }
+.workspace > .main { width: 100%; max-width: 1120px; margin: 0 auto; }
