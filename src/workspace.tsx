@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState,type FormEvent,type ReactNode} from 'react';
 import {useQuery,useQueryClient} from '@tanstack/react-query';
 import {NavLink,Link,Navigate,Route,Routes,useParams,useNavigate} from 'react-router-dom';
-import {Landmark,Users,Wallet,ReceiptText,User,Plus,ChevronRight,Search,Phone,MessageCircle,ArrowLeft,CloudOff,RefreshCw,Settings,Sun,Moon} from 'lucide-react';
+import {Landmark,Users,Wallet,ReceiptText,User,Plus,ChevronRight,Search,Phone,MessageCircle,ArrowLeft,CloudOff,RefreshCw,Settings,Sun,Moon,Menu,X} from 'lucide-react';
 import type {Session} from '@supabase/supabase-js';
 import {Wordmark} from './auth';
 import {balance,clearDevice,client,discard,earned,enqueue,eventCost,lineAmount,money,num,overlay,paise,phone,queued,records,str,sum,sync,today,upload,type Data,type Row,type Table} from './data';
@@ -179,9 +179,18 @@ export default function Workspace({session}:{session:Session}){
       <label>Profile photograph (optional)<input type="file" name="image" accept="image/jpeg,image/png,image/webp"/></label>
     </Form><button onClick={()=>void logout().catch(e=>alert(e.message))}>Sign out</button>
   </section></main>;
-  return <div className="workspace"><aside className="sidebar"><Wordmark/><nav aria-label="Main navigation">
-    {tabs.map(([name,path,Icon])=><NavLink to={path} key={name}><Icon size={21}/><span>{name}</span></NavLink>)}
-  </nav></aside><main className="main"><header className="top"><Wordmark/><time>{date(today())}</time><ThemeToggle/><button onClick={()=>void refresh()} aria-label={state+' — sync now'}>{online?<RefreshCw size={17}/>:<CloudOff size={17}/>}<span>{state}</span></button><Link to="/profile" aria-label="Profile"><Avatar row={profile}/></Link></header>
+  const [menuOpen,setMenuOpen]=useState(false);
+  return <div className="workspace">
+    {menuOpen&&<><div className="drawer-backdrop" onClick={()=>setMenuOpen(false)}/>
+      <aside className="drawer" aria-label="Navigation drawer">
+        <div style={{display:'flex',alignItems:'center',justifyContent:'space-between'}}><Wordmark/><button type="button" className="menu-btn" aria-label="Close menu" onClick={()=>setMenuOpen(false)}><X size={22}/></button></div>
+        <nav aria-label="Main navigation">
+          {tabs.map(([name,path,Icon])=><NavLink to={path} key={name} onClick={()=>setMenuOpen(false)}><Icon size={21}/><span>{name}</span></NavLink>)}
+        </nav>
+        <div className="drawer-footer"><ThemeToggle/><button type="button" onClick={()=>{if(confirm('Are you sure you want to sign out?')) void logout().catch(e=>alert(e.message));}}>Sign out</button></div>
+      </aside>
+    </>}
+    <main className="main"><header className="top"><button type="button" className="menu-btn" aria-label={menuOpen?'Close menu':'Open menu'} onClick={()=>setMenuOpen(!menuOpen)}>{menuOpen?<X size={22}/>:<Menu size={22}/>}</button><Wordmark/><time>{date(today())}</time><ThemeToggle/><button onClick={()=>void refresh()} aria-label={state+' — sync now'}>{online?<RefreshCw size={17}/>:<CloudOff size={17}/>}<span>{state}</span></button><Link to="/profile" aria-label="Profile"><Avatar row={profile}/></Link></header>
     {syncError&&<p className="error" role="alert">{syncError}</p>}
     {operations.data?.filter(op=>op.error).map(op=><div className="notice" role="alert" key={op.id}>{op.error} <button onClick={async()=>{await discard(op.id);await refresh();}}>Discard change</button></div>)}
     {!data ? snapshot.isError?<div className="notice">Could not load your records. <button onClick={()=>void refresh()}>Try again</button></div>:<SkeletonList/> :
@@ -448,15 +457,13 @@ function Helpers({data,save,owner}:Context){
           const {data:result,error}=await client!.rpc('share_record',{worker:worker.id,days:1,starts:null,ends:null});
           if(error||!result?.token){alert('WhatsApp nahi khula. SMS try karein.');return;}
           const link=location.origin+'/#/record/'+result.token;
-          const text=`Namaste ${worker.name}, aapka payment record dekhne ke liye is link par click karein: ${link} Ye link sirf aapke liye hai aur 1 din me band ho jayega. Dhanyavaad.`;
-          location.assign(whatsapp(navigatorNumber,text));
+          location.assign(whatsapp(navigatorNumber,link));
         }}>WhatsApp</button>
         <button onClick={async()=>{
           const {data:result,error}=await client!.rpc('share_record',{worker:worker.id,days:1,starts:null,ends:null});
           if(error||!result?.token){alert('Could not create link.');return;}
           const link=location.origin+'/#/record/'+result.token;
-          const text=`Namaste ${worker.name}, aapka payment record dekhne ke liye is link par click karein: ${link} Ye link sirf aapke liye hai aur 1 din me band ho jayega. Dhanyavaad.`;
-          location.assign('sms:'+navigatorNumber+'?body='+encodeURIComponent(text));
+          location.assign('sms:'+navigatorNumber+'?body='+encodeURIComponent(link));
         }}>SMS</button>
         <button onClick={()=>setShare(false)}>Close</button>
       </div></section>}
