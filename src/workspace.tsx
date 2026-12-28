@@ -4,7 +4,6 @@ import {NavLink,Link,Navigate,Route,Routes,useParams,useNavigate} from 'react-ro
 import {Landmark,Users,Wallet,ReceiptText,User,Plus,ChevronRight,Search,Phone,MessageCircle,ArrowLeft,CloudOff,RefreshCw} from 'lucide-react';
 import type {Session} from '@supabase/supabase-js';
 import {Wordmark} from './auth';
-import {parseVoice} from './voice';
 import {balance,clearDevice,client,discard,earned,enqueue,eventCost,lineAmount,money,num,overlay,paise,phone,queued,records,str,sum,sync,today,upload,type Data,type Row,type Table} from './data';
 
 type Fields=Parameters<typeof enqueue>[2];
@@ -235,7 +234,7 @@ function HelperForm({owner,save,row,cancel,done,profile}:{owner:string;save:Save
   return <Form title={row?'Edit helper':'Add helper'} cancel={cancel} action={async f=>{
     const fields:Fields={name:read(f,'name'),normalized_phone:phone(read(f,'normalized_phone')),
       whatsapp:read(f,'whatsapp')?phone(read(f,'whatsapp')):null,rate:formMoney(f,'rate'),
-      overtime_rate:formMoney(f,'overtime_rate'),category:read(f,'category'),address:read(f,'address'),notes:read(f,'notes')};
+      category:read(f,'category'),address:read(f,'address'),notes:read(f,'notes')};
     const file=f.get('image');
     if(file instanceof File&&file.size) fields.image=await upload(owner,file);
     await done(await save('workers',fields,row));
@@ -243,7 +242,6 @@ function HelperForm({owner,save,row,cancel,done,profile}:{owner:string;save:Save
     <Input name="name" label="Full name" row={row} required/><Input name="normalized_phone" label="Mobile number" row={row} type="tel" required/>
     <Input name="whatsapp" label="WhatsApp number" row={row} type="tel"/>
     <Input name="rate" label="Full-day wage (₹)" value={(num(row??profile,'rate')/100)||''} required/>
-    <Input name="overtime_rate" label="Overtime per hour (₹)" value={num(row??profile,'overtime_rate')/100}/>
     <Input name="category" label="Category" row={row}/><Input name="address" label="Address" row={row}/><Input name="notes" label="Notes" row={row}/>
     <label>Choose photo<input name="image" type="file" accept="image/jpeg,image/png,image/webp"/></label>
   </Form>;
@@ -255,7 +253,6 @@ function EventPage({data,owner,save}:Context){
   const palace=data.work_bases.find(r=>r.id===event?.work_base_id);
   const [tab,setTab]=useState('Helpers');
   const [adding,setAdding]=useState(false);
-  const [copy,setCopy]=useState(false);
   const [search,setSearch]=useState('');
   const [selected,setSelected]=useState(false);
   const [error,setError]=useState('');
@@ -266,8 +263,6 @@ function EventPage({data,owner,save}:Context){
   const [bill,setBill]=useState(false);
   const [downloading,setDownloading]=useState(false);
   const [removed,setRemoved]=useState<Row>();
-  const [transcript,setTranscript]=useState('');
-  const [listening,setListening]=useState<{stop:()=>void}>();
   const cost=eventCost(data,id);
   if(!event||!palace) return <Navigate to="/" replace/>;
   const closed=['Completed','Cancelled'].includes(str(event,'status'));
@@ -294,20 +289,6 @@ function EventPage({data,owner,save}:Context){
       throw e;
     }
   }
-  function speech(){
-    if(listening){listening.stop();setListening(undefined);return;}
-    type Recognition={lang:string;onresult:((e:{results:ArrayLike<ArrayLike<{transcript:string}>>})=>void)|null;onerror:(()=>void)|null;onend:(()=>void)|null;start:()=>void;stop:()=>void};
-    const browser=window as unknown as {SpeechRecognition?:new()=>Recognition;webkitSpeechRecognition?:new()=>Recognition};
-    const Speech=browser.SpeechRecognition??browser.webkitSpeechRecognition;
-    if(!Speech){setError('Voice entry is unavailable in this browser. Use Add item.');return;}
-    const recognition=new Speech();
-    recognition.lang=localStorage.getItem('darbar-voice')||'en-IN';
-    recognition.onresult=e=>{setTranscript(e.results[0][0].transcript);setItem(null);};
-    recognition.onerror=()=>{setListening(undefined);setError('Could not hear an item. Check microphone access or enter it manually.');};
-    recognition.onend=()=>setListening(undefined);
-    try{recognition.start();setListening(recognition);}catch{setError('Microphone is unavailable.');}
-  }
-  const parsed=transcript?parseVoice(transcript):undefined;
   return <>
     <Heading title={str(event,'name')} back={'/palaces/'+palace.id}><button onClick={()=>setEdit(!edit)}>Edit event</button></Heading>
     <p>{str(palace,'name')} · {date(str(event,'event_date'))} · {str(event,'reporting_time').slice(0,5)||str(event,'period')}</p>
@@ -319,12 +300,7 @@ function EventPage({data,owner,save}:Context){
     {error&&<p className="error" role="alert">{error}</p>}
     {tab==='Helpers'&&<>
       <div className="selection"><strong>{cost.work.length}{required?' / '+required:''} helpers selected</strong>{required>0&&<progress max={required} value={Math.min(required,cost.work.length)}/>}</div>
-      <div className="actions"><Add onClick={()=>setAdding(true)}>Add helper</Add><button onClick={()=>setSelected(!selected)}>{selected?'Show all':'Selected only'}</button><button disabled={closed||!data.event_dates.some(r=>r.id!==id&&r.work_base_id===palace.id&&str(r,'event_date')<=str(event,'event_date'))} onClick={()=>setCopy(!copy)}>Copy helpers from last event</button></div>
-      {copy&&<Form title="Copy helpers" cancel={()=>setCopy(false)} action={async f=>{
-        const {error}=await client!.rpc('copy_event_helpers',{source_id:read(f,'event'),destination_id:id});
-        if(error) throw error;
-        setCopy(false);refreshRecords();
-      }}><label>Previous event<select name="event">{data.event_dates.filter(r=>r.id!==id&&r.work_base_id===palace.id&&str(r,'event_date')<=str(event,'event_date')).sort((a,b)=>str(b,'event_date').localeCompare(str(a,'event_date'))).map(r=><option value={r.id} key={r.id}>{date(str(r,'event_date'))} · {str(r,'name')}</option>)}</select></label></Form>}
+      <div className="actions"><Add onClick={()=>setAdding(true)}>Add helper</Add><button onClick={()=>setSelected(!selected)}>{selected?'Show all':'Selected only'}</button></div>
       {adding&&<HelperForm owner={owner} save={save} profile={profile} cancel={()=>setAdding(false)} done={async workerId=>{
         setAdding(false);
         if(!closed) await save('worker_assignments',{event_date_id:id,worker_id:workerId,rate:0,overtime_rate:0});
@@ -342,20 +318,20 @@ function EventPage({data,owner,save}:Context){
     {tab==='Attendance'&&<>
       {shift&&<Form title="Edit attendance" cancel={()=>setShift(undefined)} action={async f=>{
         const adjustment=read(f,'adjustment');
-        await save('worker_assignments',{attendance:read(f,'attendance'),minutes:Number(read(f,'minutes')),overtime_rate:formMoney(f,'overtime_rate'),rate:formMoney(f,'rate'),adjustment:adjustment.startsWith('-')?-paise(adjustment.slice(1)):paise(adjustment||'0'),reason:read(f,'reason'),approved:f.has('approved')},shift);setShift(undefined);
-      }}><Select name="attendance" label="Attendance" choices={['Full Day','Half Day','Absent']} value={str(shift,'attendance')}/><Input name="rate" label="Daily rate (₹)" value={num(shift,'rate')/100} required/><Input name="minutes" label="Overtime minutes" value={num(shift,'minutes')} type="number"/><Input name="overtime_rate" label="Overtime hourly rate (₹)" value={num(shift,'overtime_rate')/100}/><Input name="adjustment" label="Wage adjustment (₹)" value={num(shift,'adjustment')/100}/><Input name="reason" label="Adjustment reason" row={shift}/><label className="check"><input name="approved" type="checkbox" defaultChecked={Boolean(shift.approved)}/>Approve earned wages</label></Form>}
-      {payment&&<PaymentForm data={data} save={save} worker={payment} event={id} kind="Kharchi" cancel={()=>setPayment(undefined)}/>}
+        await save('worker_assignments',{attendance:read(f,'attendance'),rate:formMoney(f,'rate'),adjustment:adjustment.startsWith('-')?-paise(adjustment.slice(1)):paise(adjustment||'0'),reason:read(f,'reason'),approved:f.has('approved')},shift);setShift(undefined);
+      }}><Select name="attendance" label="Attendance" choices={['Full Day','Absent']} value={str(shift,'attendance')}/><Input name="rate" label="Daily rate (₹)" value={num(shift,'rate')/100} required/><Input name="adjustment" label="Wage adjustment (₹)" value={num(shift,'adjustment')/100}/><Input name="reason" label="Adjustment reason" row={shift}/><label className="check"><input name="approved" type="checkbox" defaultChecked={Boolean(shift.approved)}/>Approve earned wages</label></Form>}
+      {payment&&<PaymentForm data={data} save={save} worker={payment} event={id} cancel={()=>setPayment(undefined)}/>}
       <Palette>{cost.work.map(r=>{
         const w=data.workers.find(w=>w.id===r.worker_id);
-        return <div className="attendance" key={r.id}><div className="record"><Avatar row={w}/><div className="record-text"><strong>{str(w,'name')}</strong><small>{str(r,'attendance')} · {num(r,'minutes')} min overtime</small></div><b>{money(earned(r))}</b></div><div className="actions">
-          {['Full Day','Half Day','Absent'].map(day=><button key={day} aria-pressed={r.attendance===day} disabled={closed} onClick={()=>run(()=>save('worker_assignments',{attendance:day},r))}>{day}</button>)}
-          <button disabled={closed} onClick={()=>setShift(r)}>Overtime / rate</button>{w&&<button onClick={()=>setPayment(w)}>Kharchi</button>}
+        return <div className="attendance" key={r.id}><div className="record"><Avatar row={w}/><div className="record-text"><strong>{str(w,'name')}</strong><small>{str(r,'attendance')}</small></div><b>{money(earned(r))}</b></div><div className="actions">
+          {['Full Day','Absent'].map(day=><button key={day} aria-pressed={r.attendance===day} disabled={closed} onClick={()=>run(()=>save('worker_assignments',{attendance:day},r))}>{day}</button>)}
+          <button disabled={closed} onClick={()=>setShift(r)}>Rate / adjust</button>{w&&<button onClick={()=>setPayment(w)}>Pay</button>}
         </div></div>;
       })}</Palette>
       {!cost.work.length&&<Empty>Select helpers to mark attendance</Empty>}
     </>}
     {tab==='Notepad'&&<>
-      <div className="actions"><Add onClick={()=>{setTranscript('');setItem(null);}}>Add item</Add><button onClick={speech}>{listening?'Stop listening':'Voice entry'}</button><select aria-label="Voice language" defaultValue={localStorage.getItem('darbar-voice')||'en-IN'} onChange={e=>localStorage.setItem('darbar-voice',e.target.value)}><option value="en-IN">English</option><option value="hi-IN">Hindi</option></select><button className="primary" disabled={downloading} onClick={()=>run(async()=>{
+      <div className="actions"><Add onClick={()=>{setItem(null);}}>Add item</Add><button className="primary" disabled={downloading} onClick={()=>run(async()=>{
         setDownloading(true);
         try{await (await pdf()).notepad({event,palace,profile,items:cost.items});}finally{setDownloading(false);}
       })}>{downloading?'Preparing PDF…':'Download notepad bill'}</button><button onClick={()=>setBill(!bill)}>Save event bill</button></div>
@@ -386,14 +362,14 @@ function EventPage({data,owner,save}:Context){
   </>;
 }
 
-function PaymentForm({data,save,worker,event,kind,cancel}:{data:Data;save:Save;worker:Row;event?:string;kind?:string;cancel:()=>void}){
+function PaymentForm({data,save,worker,event,cancel}:{data:Data;save:Save;worker:Row;event?:string;cancel:()=>void}){
   const [amount,setAmount]=useState('');
   const b=balance(data,worker.id);
-  return <Form title={'Record '+(kind==='Kharchi'?'Kharchi':'payment')} submit="Confirm payment" cancel={cancel} action={async f=>{
+  return <Form title="Record payment" submit="Confirm payment" cancel={cancel} action={async f=>{
     const value=paise(amount);
     if(!value) throw Error('Enter an amount above zero.');
     await save('payments',{worker_id:worker.id,event_date_id:read(f,'event')||event||null,amount:value,
-      kind:read(f,'kind'),method:read(f,'method'),payment_date:read(f,'payment_date'),reference:read(f,'reference'),notes:read(f,'notes')});
+      kind:'Payment',method:read(f,'method'),payment_date:read(f,'payment_date'),reference:read(f,'reference'),notes:read(f,'notes')});
     cancel();
   }}>
     <div className="total">{str(worker,'name')} <strong>{money(b.pending)}</strong></div>
@@ -401,8 +377,7 @@ function PaymentForm({data,save,worker,event,kind,cancel}:{data:Data;save:Save;w
     <p>Balance after payment <strong>{money(b.pending-Math.round((Number(amount)||0)*100))}</strong></p>
     {b.pending>0&&<button type="button" onClick={()=>setAmount(String(b.pending/100))}>Use full balance</button>}
     <Input name="payment_date" label="Date" type="date" value={today()} required/>
-    <Select name="kind" label="Payment type" choices={['Payment','Kharchi']} value={kind}/>
-    <Select name="method" label="Method" choices={['Cash','UPI','Bank']}/>
+    <Select name="method" label="Method" choices={['Cash','UPI']}/>
     {!event&&<label>Related event<select name="event"><option value="">General payment</option>{data.worker_assignments.filter(a=>a.worker_id===worker.id&&!a.removed).map(a=>{
       const e=data.event_dates.find(e=>e.id===a.event_date_id);
       return e?<option key={e.id} value={e.id}>{str(e,'name')} · {date(str(e,'event_date'))}</option>:null;
@@ -426,14 +401,14 @@ function Helpers({data,save,owner}:Context){
   if(id&&!worker) return <Navigate to="/helpers" replace/>;
   const b=worker?balance(data,worker.id):null;
   const navigatorNumber=str(worker,'whatsapp')||str(worker,'normalized_phone');
-  const message=worker&&b?`Namaste ${worker.name},\n\nAapki payment details:\nTotal Kamai: ${money(b.total)}\nKharchi: ${money(b.advances)}\nPayment: ${money(b.paid-b.advances)}\nBaaki: ${money(b.pending)}`:'';
+  const message=worker&&b?`Namaste ${worker.name},\n\nAapki payment details:\nTotal Kamai: ${money(b.total)}\nPayment: ${money(b.paid)}\nBaaki: ${money(b.pending)}`:'';
   const rows=data.workers.filter(r=>Boolean(r.archived)===archive&&[r.name,r.normalized_phone].join(' ').toLowerCase().includes(search.toLowerCase()))
     .sort((a,b)=>sort==='Highest balance'?balance(data,b.id).pending-balance(data,a.id).pending:sort==='Recently added'?str(b,'created_at').localeCompare(str(a,'created_at')):str(a,'name').localeCompare(str(b,'name')));
   return <>
     <Heading title={worker?str(worker,'name'):'Helpers'} back={worker?'/helpers':undefined}><Add onClick={()=>setEdit(!edit)}>{worker?'Edit helper':'Add helper'}</Add></Heading>
     {edit&&<HelperForm owner={owner} save={save} row={worker} profile={data.profiles[0]} cancel={()=>setEdit(false)} done={async()=>setEdit(false)}/>}
     {worker&&b?<><div className="identity"><Avatar row={worker}/><div><strong>H-{str(worker,'helper_number').padStart(4,'0')}</strong><p><a href={'tel:'+str(worker,'normalized_phone')}>{str(worker,'normalized_phone')}</a></p></div></div>
-      <dl className="ledger"><dt>Earned</dt><dd>{money(b.total)}</dd><dt>Regular payments</dt><dd>{money(b.paid-b.advances)}</dd><dt>Kharchi</dt><dd>{money(b.advances)}</dd><dt>{b.pending<0?'Credit carried forward':'Pending'}</dt><dd>{money(Math.abs(b.pending))}</dd><dt>Full days</dt><dd>{b.work.filter(r=>r.attendance==='Full Day').length}</dd><dt>Half days</dt><dd>{b.work.filter(r=>r.attendance==='Half Day').length}</dd></dl>
+      <dl className="ledger"><dt>Earned</dt><dd>{money(b.total)}</dd><dt>Paid</dt><dd>{money(b.paid)}</dd><dt>{b.pending<0?'Credit carried forward':'Pending'}</dt><dd>{money(Math.abs(b.pending))}</dd><dt>Full days</dt><dd>{b.work.filter(r=>r.attendance==='Full Day').length}</dd></dl>
       <div className="actions"><button className="primary" onClick={()=>setPay(!pay)}>Record payment</button><a className="button" href={'tel:'+str(worker,'normalized_phone')}>Call</a><a className="button" href={whatsapp(navigatorNumber,message)} target="_blank" rel="noreferrer">WhatsApp</a><a className="button" href={'sms:'+navigatorNumber+'?body='+encodeURIComponent(message)}>SMS</a><button onClick={()=>void navigator.clipboard.writeText(message).catch(()=>alert('Could not copy message.'))}>Copy message</button><button onClick={()=>void pdf().then(m=>m.statement(worker,data,month)).catch(e=>alert(e.message))}>Download statement</button></div>
       {pay&&<PaymentForm data={data} save={save} worker={worker} cancel={()=>setPay(false)}/>}
       <div className="actions"><button onClick={()=>setShare(!share)}>Share record</button><button onClick={async()=>{

@@ -42,8 +42,8 @@ export async function bill(row:Row,mode:'download'|'share'|'preview'){
   const s=row.snapshot as unknown as Snapshot;
   const name='DARBAR-'+str(row,'number')+'.pdf';
   const {doc,y}=page(s.business,[s.phone,`${str(row,'kind')} #${row.number}  |  ${s.date}`,`${s.venue} · ${s.event}`]);
-  autoTable(doc,{...theme,startY:y,head:[['Helper charges','Count','Wages','Overtime','Adjustments']],
-    body:s.charges.map(r=>[r.label,r.count,amount(r.base),amount(r.overtime),amount(r.adjustments)])});
+  autoTable(doc,{...theme,startY:y,head:[['Helper charges','Count','Wages','Adjustments']],
+    body:s.charges.map(r=>[r.label,r.count,amount(r.base),amount(r.adjustments)])});
   autoTable(doc,{...theme,head:[['#','Miscellaneous item','Quantity','Rate','Amount']],
     body:s.items.map((r,i)=>[i+1,clean(r.name),clean(r.quantity+' '+r.unit),amount(r.rate),amount(r.amount)])});
   autoTable(doc,{...theme,showHead:'never',body:[['Helper total',amount(s.wages)],['Miscellaneous total',amount(s.misc)],['Grand total',amount(s.wages+s.misc)]],pageBreak:'avoid'});
@@ -62,12 +62,12 @@ export function statement(worker:Row,data:Data,month:string){
   const b=balance(data,worker.id);
   const {doc,y}=page('Helper statement',[str(worker,'name'),month||'All dates',
     `Overall earned: ${amount(b.total)}   Paid: ${amount(b.paid)}   Balance: ${amount(b.pending)}`]);
-  autoTable(doc,{...theme,startY:y,head:[['Date','Palace','Function','Shift','Overtime','Earned']],
+  autoTable(doc,{...theme,startY:y,head:[['Date','Palace','Function','Attendance','Earned']],
     body:b.work.flatMap(r=>{
       const event=data.event_dates.find(e=>e.id===r.event_date_id);
       if(!event||!str(event,'event_date').startsWith(month)) return [];
       const venue=data.work_bases.find(p=>p.id===event.work_base_id);
-      return [[str(event,'event_date'),str(venue,'name'),str(event,'name'),str(r,'attendance'),num(r,'minutes')+' min',amount(earned(r))]];
+      return [[str(event,'event_date'),str(venue,'name'),str(event,'name'),str(r,'attendance'),amount(earned(r))]];
     })});
   autoTable(doc,{...theme,head:[['Date','Payment type','Method','Amount']],
     body:b.payments.filter(r=>str(r,'payment_date').startsWith(month)).map(r=>[str(r,'payment_date'),str(r,'kind'),str(r,'method'),amount(num(r,'amount'))])});

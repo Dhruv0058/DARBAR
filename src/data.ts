@@ -38,8 +38,8 @@ export const phone = (value: string) => {
 export const str = (r: Row | undefined, k: string) => String(r?.[k] ?? '');
 export const num = (r: Row | undefined, k: string) => Number(r?.[k] ?? 0);
 export function earned(r: Row) {
-  const base = r.attendance === 'Absent' ? 0 : r.attendance === 'Half Day' ? Math.round(num(r,'rate')/2) : num(r,'rate');
-  return base + Math.round(num(r,'minutes') * num(r,'overtime_rate') / 60) + num(r,'adjustment');
+  const base = r.attendance === 'Absent' ? 0 : num(r,'rate');
+  return base + num(r,'adjustment');
 }
 export const sum = (rows: Row[], value: (row: Row)=>number) => rows.reduce((a,r)=>a+value(r),0);
 export function lineAmount(row: Row){
@@ -50,10 +50,9 @@ export function lineAmount(row: Row){
 export function balance(data: Data, id: string) {
   const work = data.worker_assignments.filter(r=>r.worker_id===id && r.approved && !r.removed);
   const payments = data.payments.filter(r=>r.worker_id===id);
-  const advances = sum(payments,r=>r.kind==='Kharchi'?num(r,'amount'):r.kind==='Reversal' && payments.find(p=>p.id===r.reverses)?.kind==='Kharchi'?-num(r,'amount'):0);
   const paid = sum(payments,r=>(r.kind==='Reversal'?-1:1)*num(r,'amount'));
   const total = sum(work,earned);
-  return {work,payments,advances,paid,total,pending:total-paid};
+  return {work,payments,paid,total,pending:total-paid};
 }
 export function eventCost(data: Data, id: string) {
   const work = data.worker_assignments.filter(r=>r.event_date_id===id && !r.removed);
