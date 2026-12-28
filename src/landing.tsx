@@ -51,13 +51,6 @@ export default function Landing(){
             <source type="image/avif" srcSet="/palace.avif"/>
             <img src="/palace.webp" width="1800" height="600" alt="Fine-line engraving of a Rajasthani palace with domes, terraces and a courtyard fountain" fetchPriority="high"/>
           </picture>
-          <section className="event-preview" aria-label="Example event preview">
-            <p className="preview-label">EXAMPLE EVENT</p><h2>Royal Palace</h2>
-            <div className="preview-meta"><span>12 Jan · Wedding</span><span className="preview-status">Fixed</span></div>
-            <div className="preview-helpers"><div aria-hidden="true" className="preview-avatars">{[1,2,3].map(n=><span key={n}><img src={`/example-helper-${n}.webp`} width="30" height="30" alt=""/></span>)}</div><span>3 helpers confirmed</span></div>
-            <dl><dt>Helper wages</dt><dd>{money(wages)}</dd><dt>Expenses</dt><dd>{money(extras)}</dd></dl>
-            <div className="preview-total"><span>Total cost</span><strong>{money(wages+extras)}</strong></div>
-          </section>
         </div>
       </section>
       <section className="feature-strip" aria-label="Ledger essentials">{features.map(([Icon,name])=><div key={name}><Icon strokeWidth={1.25} size={34}/><span>{name}</span></div>)}</section>

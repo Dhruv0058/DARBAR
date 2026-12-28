@@ -335,10 +335,10 @@ function EventPage({data,owner,save}:Context){
         setDownloading(true);
         try{await (await pdf()).notepad({event,palace,profile,items:cost.items});}finally{setDownloading(false);}
       })}>{downloading?'Preparing PDF…':'Download notepad bill'}</button><button onClick={()=>setBill(!bill)}>Save event bill</button></div>
-      {item!==undefined&&<Form title={item?'Edit item':'Add item'} cancel={()=>{setItem(undefined);setTranscript('');}} action={async f=>{
+      {item!==undefined&&<Form title={item?'Edit item':'Add item'} cancel={()=>setItem(undefined)} action={async f=>{
         await save('misc_items',{event_date_id:id,name:read(f,'name'),quantity:1,unit:'',rate:formMoney(f,'cost')},item??undefined);
-        setItem(undefined);setTranscript('');
-      }}>{transcript&&<p>Heard: {transcript}</p>}<Input name="name" label="Item" required value={item?str(item,'name'):parsed?.name??transcript}/><Input name="cost" label="Cost (₹)" value={item?lineAmount(item)/100:parsed?.rate===undefined?'':Math.round(parsed.rate*100*(parsed.quantity||1))/100}/></Form>}
+        setItem(undefined);
+      }}><Input name="name" label="Item" required value={item?str(item,'name'):''}/><Input name="cost" label="Cost (₹)" value={item?lineAmount(item)/100:''}/></Form>}
       <div className="notepad-paper"><div className="notepad-columns"><strong>Item</strong><strong>Cost</strong></div>
         {cost.items.map(r=><div className="notepad-entry" key={r.id}><div className="notepad-line"><strong>{str(r,'name')}</strong><span>{money(lineAmount(r))}</span></div><div className="notepad-controls"><button onClick={()=>setItem(r)}>Edit</button><button onClick={()=>run(async()=>{await save('misc_items',{removed:true},r);setRemoved(r);})}>Remove</button></div></div>)}
         {!cost.items.length&&<p className="notepad-empty">Add an item and its cost.</p>}
