@@ -1,11 +1,49 @@
 import {useEffect,useRef,useState,type FormEvent,type ReactNode} from 'react';
 import {useQuery,useQueryClient} from '@tanstack/react-query';
 import {NavLink,Link,Navigate,Route,Routes,useParams,useNavigate} from 'react-router-dom';
-import {Landmark,Users,Wallet,ReceiptText,User,Plus,ChevronRight,Search,Phone,MessageCircle,ArrowLeft,CloudOff,RefreshCw,Settings} from 'lucide-react';
+import {Landmark,Users,Wallet,ReceiptText,User,Plus,ChevronRight,Search,Phone,MessageCircle,ArrowLeft,CloudOff,RefreshCw,Settings,Sun,Moon} from 'lucide-react';
 import type {Session} from '@supabase/supabase-js';
 import {Wordmark} from './auth';
 import {balance,clearDevice,client,discard,earned,enqueue,eventCost,lineAmount,money,num,overlay,paise,phone,queued,records,str,sum,sync,today,upload,type Data,type Row,type Table} from './data';
 
+const haptic=()=>{try{navigator.vibrate?.(12);}catch{}};
+function HoldButton({label,hint,className='primary',disabled,onConfirm}:{label:string;hint?:string;className?:string;disabled?:boolean;onConfirm:()=>void}){
+  const [pct,setPct]=useState(0);
+  const timer=useRef<number>();
+  function start(){
+    if(disabled||timer.current) return;
+    const t0=Date.now();
+    timer.current=window.setInterval(()=>{
+      const p=Math.min(100,((Date.now()-t0)/900)*100);
+      setPct(p);
+      if(p>=100){stop();haptic();onConfirm();}
+    },30);
+  }
+  function stop(){clearInterval(timer.current);timer.current=undefined;setPct(0);}
+  return <button type="button" className={`${className} hold-btn`} disabled={disabled} aria-label={hint?`${label} (${hint})`:label}
+    onPointerDown={start} onPointerUp={stop} onPointerLeave={stop} onPointerCancel={stop}
+    onKeyDown={e=>{if((e.key===' '||e.key==='Enter')&&!e.repeat){e.preventDefault();start();}}}
+    onKeyUp={e=>{if(e.key===' '||e.key==='Enter') stop();}}>
+    <span className="hold-fill" style={{width:pct+'%'}} aria-hidden="true"/>
+    <span>{pct>0?`${Math.round(pct)}%…`:label}</span>
+  </button>;
+}
+function SkeletonList(){
+  return <div className="skeleton-list" aria-busy="true" aria-label="Loading">
+    {[1,2,3,4].map(n=><div className="skeleton-row" key={n}><div className="skeleton-circle"/><div className="skeleton-lines"><div className="skeleton-line"/><div className="skeleton-line short"/></div></div>)}
+  </div>;
+}
+function ThemeToggle(){
+  const [theme,setTheme]=useState(()=>localStorage.getItem('darbar-theme')||document.documentElement.dataset.theme||'system');
+  function toggle(){
+    const next=theme==='dark'?'light':'dark';
+    setTheme(next);localStorage.setItem('darbar-theme',next);document.documentElement.dataset.theme=next;haptic();
+  }
+  return <button type="button" className="theme-pill" onClick={toggle} aria-label="Toggle theme">
+    <span className="thumb">{theme==='dark'?<Moon size={16}/>:<Sun size={16}/>}</span>
+    <span>{theme==='dark'?'Dark':'Light'}</span>
+  </button>;
+}
 type Fields=Parameters<typeof enqueue>[2];
 type Save=(table:Table,fields:Fields,old?:Row,id?:string)=>Promise<string>;
 type Context={data:Data;save:Save;owner:string};
@@ -107,8 +145,8 @@ export default function Workspace({session}:{session:Session}){
     });
   },[snapshot.data,profileComplete,defaultName,defaultBusiness]);
   useEffect(()=>{
-    document.documentElement.dataset.theme=str(profile,'theme')||'system';
-    return ()=>{delete document.documentElement.dataset.theme;};
+    const savedTheme=localStorage.getItem('darbar-theme')||str(profile,'theme')||'system';
+    document.documentElement.dataset.theme=savedTheme;
   },[profile?.theme]);
   async function save(table:Table,fields:Fields,old?:Row,id?:string){
     const pending=await queued(owner);
@@ -143,10 +181,10 @@ export default function Workspace({session}:{session:Session}){
   </section></main>;
   return <div className="workspace"><aside className="sidebar"><Wordmark/><nav aria-label="Main navigation">
     {tabs.map(([name,path,Icon])=><NavLink to={path} key={name}><Icon size={21}/><span>{name}</span></NavLink>)}
-  </nav></aside><main className="main"><header className="top"><Wordmark/><time>{date(today())}</time><button onClick={()=>void refresh()} aria-label={state+' — sync now'}>{online?<RefreshCw size={17}/>:<CloudOff size={17}/>}<span>{state}</span></button><Link to="/profile" aria-label="Profile"><Avatar row={profile}/></Link></header>
+  </nav></aside><main className="main"><header className="top"><Wordmark/><time>{date(today())}</time><ThemeToggle/><button onClick={()=>void refresh()} aria-label={state+' — sync now'}>{online?<RefreshCw size={17}/>:<CloudOff size={17}/>}<span>{state}</span></button><Link to="/profile" aria-label="Profile"><Avatar row={profile}/></Link></header>
     {syncError&&<p className="error" role="alert">{syncError}</p>}
     {operations.data?.filter(op=>op.error).map(op=><div className="notice" role="alert" key={op.id}>{op.error} <button onClick={async()=>{await discard(op.id);await refresh();}}>Discard change</button></div>)}
-    {!data ? snapshot.isError?<div className="notice">Could not load your records. <button onClick={()=>void refresh()}>Try again</button></div>:<div className="skeleton" role="status" aria-label="Loading records"/> :
+    {!data ? snapshot.isError?<div className="notice">Could not load your records. <button onClick={()=>void refresh()}>Try again</button></div>:<SkeletonList/> :
       <Routes>
         <Route path="/" element={<Navigate to="/palaces" replace/>}/>
         <Route path="/palaces" element={<Palaces data={data} save={save} owner={owner}/>}/>
@@ -292,6 +330,10 @@ function EventPage({data,owner,save}:Context){
     {error&&<p className="error" role="alert">{error}</p>}
     {tab==='Helpers'&&<>
       <div className="selection"><strong>{cost.work.length}{required?' / '+required:''} helpers selected</strong>{required>0&&<progress max={required} value={Math.min(required,cost.work.length)}/>}</div>
+      {!!cost.work.length&&<div className="stack-bar" aria-label="Selected helpers">
+        <div className="avatar-stack">{cost.work.slice(0,5).map(r=><Avatar key={r.id} row={data.workers.find(w=>w.id===r.worker_id)}/>)}</div>
+        <strong>{cost.work.length} Helpers · {money(cost.wages)}</strong>
+      </div>}
       <div className="actions"><Add onClick={()=>setAdding(true)}>Add helper</Add><button onClick={()=>setSelected(!selected)}>{selected?'Show all':'Selected only'}</button></div>
       {adding&&<HelperForm owner={owner} save={save} profile={profile} cancel={()=>setAdding(false)} done={async workerId=>{
         setAdding(false);
@@ -345,9 +387,9 @@ function EventPage({data,owner,save}:Context){
       }}><Select name="kind" label="Document" choices={['Temporary Bill','Estimate','Expense Statement']}/><Input name="notes" label="Bill notes"/></Form>}
     </>}
     {tab==='Summary'&&<>
-      <dl className="ledger"><dt>Helpers selected</dt><dd>{cost.work.length}</dd><dt>Full days</dt><dd>{cost.work.filter(r=>r.attendance==='Full Day').length}</dd><dt>Half days</dt><dd>{cost.work.filter(r=>r.attendance==='Half Day').length}</dd><dt>Overtime minutes</dt><dd>{sum(cost.work,r=>num(r,'minutes'))}</dd><dt>Helper wages</dt><dd>{money(cost.wages)}</dd><dt>Expenses</dt><dd>{money(cost.misc)}</dd><dt>Total cost</dt><dd>{money(cost.total)}</dd><dt>Paid to helpers</dt><dd>{money(sum(withEvent(data.payment_allocations??[],id),p=>num(p,'amount')))}</dd>
+      <dl className="ledger"><dt>Helpers selected</dt><dd>{cost.work.length}</dd><dt>Full days</dt><dd>{cost.work.filter(r=>r.attendance==='Full Day').length}</dd><dt>Helper wages</dt><dd>{money(cost.wages)}</dd><dt>Expenses</dt><dd>{money(cost.misc)}</dd><dt>Total cost</dt><dd>{money(cost.total)}</dd><dt>Paid to helpers</dt><dd>{money(sum(withEvent(data.payment_allocations??[],id),p=>num(p,'amount')))}</dd>
       {event.agreed!=null&&<><dt>Client amount due</dt><dd>{money(num(event,'agreed')-sum(withEvent(data.client_payments,id),r=>num(r,'amount')))}</dd><dt>Estimated profit</dt><dd>{money(num(event,'agreed')-cost.total)}</dd></>}</dl>
-      {!closed&&<button className="primary" onClick={()=>run(async()=>{if(confirm(`Complete event with ${money(cost.wages)} wages and ${money(cost.misc)} expenses?`)){await save('event_dates',{status:'Completed'},event);if(!(await queued(owner)).some(op=>op.row.id===event.id)) celebrate();setTab('Notepad');}})}>Complete event</button>}
+      {!closed&&<HoldButton label="Hold to Complete Event — dabaye rakhein" hint="Hold 1 second to complete" onConfirm={()=>void run(async()=>{await save('event_dates',{status:'Completed'},event);if(!(await queued(owner)).some(op=>op.row.id===event.id)) celebrate();setTab('Notepad');})}/>}
       {event.status==='Completed'&&<button onClick={()=>run(async()=>{if(confirm('Reopen this event for corrections?')) await save('event_dates',{status:'In Progress'},event);})}>Reopen event</button>}
       {event.agreed!=null&&<Form title="Record client payment" action={async f=>{await save('client_payments',{event_date_id:id,amount:formMoney(f,'amount'),payment_date:read(f,'payment_date'),notes:read(f,'notes')});}}><Input name="amount" label="Amount (₹)" required/><Input name="payment_date" label="Date" type="date" value={today()} required/><Input name="notes" label="Notes"/></Form>}
     </>}
