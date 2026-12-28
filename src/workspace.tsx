@@ -232,16 +232,16 @@ function Schedule({data,save}:Context){
 
 function HelperForm({owner,save,row,cancel,done,profile}:{owner:string;save:Save;row?:Row;cancel:()=>void;done:(id:string)=>Promise<void>;profile?:Row}){
   return <Form title={row?'Edit helper':'Add helper'} cancel={cancel} action={async f=>{
-    const fields:Fields={name:read(f,'name'),normalized_phone:phone(read(f,'normalized_phone')),
+    const fields:Fields={name:read(f,'name'),normalized_phone:read(f,'normalized_phone')?phone(read(f,'normalized_phone')):null,
       whatsapp:read(f,'whatsapp')?phone(read(f,'whatsapp')):null,rate:formMoney(f,'rate'),
       category:read(f,'category'),address:read(f,'address'),notes:read(f,'notes')};
     const file=f.get('image');
     if(file instanceof File&&file.size) fields.image=await upload(owner,file);
     await done(await save('workers',fields,row));
   }}>
-    <Input name="name" label="Full name" row={row} required/><Input name="normalized_phone" label="Mobile number" row={row} type="tel" required/>
+    <Input name="name" label="Full name" row={row} required/><Input name="normalized_phone" label="Mobile number (optional)" row={row} type="tel"/>
     <Input name="whatsapp" label="WhatsApp number" row={row} type="tel"/>
-    <Input name="rate" label="Full-day wage (₹)" value={(num(row??profile,'rate')/100)||''} required/>
+    <Input name="rate" label="Default daily wage (₹, optional)" value={(num(row??profile,'rate')/100)||''}/>
     <Input name="category" label="Category" row={row}/><Input name="address" label="Address" row={row}/><Input name="notes" label="Notes" row={row}/>
     <label>Choose photo<input name="image" type="file" accept="image/jpeg,image/png,image/webp"/></label>
   </Form>;
