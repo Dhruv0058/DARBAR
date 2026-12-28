@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState,type FormEvent,type ReactNode} from 'react';
 import {useQuery,useQueryClient} from '@tanstack/react-query';
 import {NavLink,Link,Navigate,Route,Routes,useParams,useNavigate} from 'react-router-dom';
-import {Landmark,Users,Wallet,ReceiptText,User,Plus,ChevronRight,Search,Phone,MessageCircle,ArrowLeft,CloudOff,RefreshCw,Settings,Sun,Moon,Menu,X} from 'lucide-react';
+import {Landmark,Users,Wallet,ReceiptText,User,Plus,ChevronRight,Search,Phone,MessageCircle,ArrowLeft,CloudOff,RefreshCw,Settings,Sun,Moon,Menu,X,Pencil} from 'lucide-react';
 import type {Session} from '@supabase/supabase-js';
 import {Wordmark} from './auth';
 import {balance,clearDevice,client,discard,earned,enqueue,eventCost,lineAmount,money,num,overlay,paise,phone,queued,records,str,sum,sync,today,upload,type Data,type Row,type Table} from './data';
@@ -302,6 +302,9 @@ function EventPage({data,owner,save}:Context){
   const [bill,setBill]=useState(false);
   const [downloading,setDownloading]=useState(false);
   const [removed,setRemoved]=useState<Row>();
+  const [wageTarget,setWageTarget]=useState<{worker:Row;assignment?:Row}|null>(null);
+  const [wageInput,setWageInput]=useState('');
+  const [locked,setLocked]=useState(false);
   const cost=eventCost(data,id);
   if(!event||!palace) return <Navigate to="/" replace/>;
   const closed=['Completed','Cancelled'].includes(str(event,'status'));
@@ -340,9 +343,41 @@ function EventPage({data,owner,save}:Context){
     {tab==='Helpers'&&<>
       <div className="selection"><strong>{cost.work.length}{required?' / '+required:''} helpers selected</strong>{required>0&&<progress max={required} value={Math.min(required,cost.work.length)}/>}</div>
       {!!cost.work.length&&<div className="stack-bar" aria-label="Selected helpers">
-        <div className="avatar-stack">{cost.work.slice(0,5).map(r=><Avatar key={r.id} row={data.workers.find(w=>w.id===r.worker_id)}/>)}</div>
-        <strong>{cost.work.length} Helpers · {money(cost.wages)}</strong>
+        <div style={{display:'flex',alignItems:'center',gap:10}}>
+          <div className="avatar-stack">{cost.work.slice(0,5).map(r=><Avatar key={r.id} row={data.workers.find(w=>w.id===r.worker_id)}/>)}</div>
+          <strong>{cost.work.length} Helpers · {money(cost.wages)}</strong>
+        </div>
+        <button type="button" className="primary" style={{minHeight:56}} disabled={closed} onClick={()=>{
+          const missing=cost.work.find(r=>num(r,'rate')<=0);
+          if(missing){
+            const w=data.workers.find(x=>x.id===missing.worker_id);
+            setError(`${str(w,'name')||'Helper'} ka amount daalo`);
+            return;
+          }
+          haptic();setLocked(true);setTab('Attendance');
+        }}>{locked?'Locked ✓':'Finish'}</button>
       </div>}
+      {wageTarget&&<Form title={str(wageTarget.worker,'name')} cancel={()=>setWageTarget(null)} action={async f=>{
+        const amount=paise(wageInput);
+        if(!amount) throw Error('Enter an amount above zero.');
+        const newName=read(f,'name'),newPhone=read(f,'phone')?phone(read(f,'phone')):null;
+        if(newName!==str(wageTarget.worker,'name')||newPhone!==(wageTarget.worker.normalized_phone??null)){
+          await save('workers',{name:newName,normalized_phone:newPhone},wageTarget.worker);
+        }
+        if(wageTarget.assignment){
+          await save('worker_assignments',{rate:amount,removed:false},wageTarget.assignment);
+        }else{
+          await save('worker_assignments',{event_date_id:id,worker_id:wageTarget.worker.id,rate:amount});
+        }
+        haptic();setWageTarget(null);
+      }}>
+        <div className="wage-chips" role="group" aria-label="Quick wage chips">
+          {[800,1000,1200,1500,2000].map(amt=><button type="button" key={amt} className={'wage-chip'+(Number(wageInput)===amt?' selected':'')} onClick={()=>setWageInput(String(amt))}>₹{amt}</button>)}
+        </div>
+        <label>Event wage (₹)<input inputMode="numeric" value={wageInput} onChange={e=>setWageInput(e.target.value)} required/></label>
+        <Input name="name" label="Full name" row={wageTarget.worker} required/>
+        <Input name="phone" label="Mobile number (optional)" row={wageTarget.worker} type="tel"/>
+      </Form>}
       <div className="actions"><Add onClick={()=>setAdding(true)}>Add helper</Add><button onClick={()=>setSelected(!selected)}>{selected?'Show all':'Selected only'}</button></div>
       {adding&&<HelperForm owner={owner} save={save} profile={profile} cancel={()=>setAdding(false)} done={async workerId=>{
         setAdding(false);
@@ -354,7 +389,10 @@ function EventPage({data,owner,save}:Context){
         const checked=!!a&&!a.removed;
         if(selected&&!checked) return null;
         const message=`Namaste ${w.name},\n\nAapka kaam fix hai.\n\nPalace: ${palace.name}\nDate: ${date(str(event,'event_date'))}\nReporting Time: ${str(event,'reporting_time').slice(0,5)}\nShift: ${a?.attendance??event.period}\nDay Rate: ${money(num(a??w,'rate'))}\n\nBaaki payment: ${money(balance(data,w.id).pending)}\n\nDhanyavaad.`;
-        return <div className="record" key={w.id}><label className="check helper-check"><input type="checkbox" checked={checked} disabled={closed} onChange={()=>run(()=>assign(w,a))}/><span className="sr-only">Assign {str(w,'name')}</span></label><Avatar row={w}/><div className="record-text"><strong>{str(w,'name')}</strong><small><a href={'tel:'+str(w,'normalized_phone')}>{str(w,'normalized_phone')}</a> · {money(num(a??w,'rate'))}</small></div><Link className="icon" to={'/helpers/'+w.id} aria-label={'Edit '+w.name}><Plus size={20}/></Link>{checked&&<a className="icon" href={whatsapp(str(w,'whatsapp')||str(w,'normalized_phone'),message)} target="_blank" rel="noreferrer" aria-label={'WhatsApp '+w.name}><MessageCircle size={20}/></a>}</div>;
+        return <div className="record" key={w.id}><label className="check helper-check"><input type="checkbox" checked={checked} disabled={closed} onChange={()=>{
+          if(!checked){setWageInput(a&&num(a,'rate')>0?String(num(a,'rate')/100):'');setWageTarget({worker:w,assignment:a});}
+          else{run(()=>assign(w,a));}
+        }}/><span className="sr-only">Assign {str(w,'name')}</span></label><Avatar row={w}/><div className="record-text"><strong>{str(w,'name')}</strong><small><a href={'tel:'+str(w,'normalized_phone')}>{str(w,'normalized_phone')}</a>{checked&&a?` · ${money(num(a,'rate'))}`:''}</small></div>{checked&&a&&<button type="button" className="icon" aria-label={'Edit '+w.name} onClick={()=>{setWageInput(num(a,'rate')>0?String(num(a,'rate')/100):'');setWageTarget({worker:w,assignment:a});}}><Pencil size={20}/></button>}{checked&&<a className="icon" href={whatsapp(str(w,'whatsapp')||str(w,'normalized_phone'),message)} target="_blank" rel="noreferrer" aria-label={'WhatsApp '+w.name}><MessageCircle size={20}/></a>}</div>;
       })}</Palette>
       {!data.workers.length&&<Empty>Add your first helper</Empty>}
     </>}
