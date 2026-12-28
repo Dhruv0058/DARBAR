@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState,type FormEvent,type ReactNode} from 'react';
 import {useQuery,useQueryClient} from '@tanstack/react-query';
 import {NavLink,Link,Navigate,Route,Routes,useParams,useNavigate} from 'react-router-dom';
-import {Landmark,Users,Wallet,ReceiptText,User,Plus,ChevronRight,Search,Phone,MessageCircle,ArrowLeft,CloudOff,RefreshCw} from 'lucide-react';
+import {Landmark,Users,Wallet,ReceiptText,User,Plus,ChevronRight,Search,Phone,MessageCircle,ArrowLeft,CloudOff,RefreshCw,Settings} from 'lucide-react';
 import type {Session} from '@supabase/supabase-js';
 import {Wordmark} from './auth';
 import {balance,clearDevice,client,discard,earned,enqueue,eventCost,lineAmount,money,num,overlay,paise,phone,queued,records,str,sum,sync,today,upload,type Data,type Row,type Table} from './data';
@@ -9,7 +9,7 @@ import {balance,clearDevice,client,discard,earned,enqueue,eventCost,lineAmount,m
 type Fields=Parameters<typeof enqueue>[2];
 type Save=(table:Table,fields:Fields,old?:Row,id?:string)=>Promise<string>;
 type Context={data:Data;save:Save;owner:string};
-const tabs=[['Palaces','/palaces',Landmark],['Helpers','/helpers',Users],['Payments','/payments',Wallet],['Bills','/bills',ReceiptText],['Profile','/profile',User]] as const;
+const tabs=[['Palaces','/palaces',Landmark],['Helpers','/helpers',Users],['Payments','/payments',Wallet],['Bills','/bills',ReceiptText],['Profile','/profile',User],['Account','/account',Settings]] as const;
 const status=['Enquiry','Fixed','In Progress','Completed','Cancelled'];
 const active=(rows:Row[])=>rows.filter(r=>!r.archived).sort((a,b)=>str(a,'name').localeCompare(str(b,'name')));
 const date=(value:string)=>value?new Intl.DateTimeFormat('en-IN',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'}).format(new Date(value+'T12:00:00Z')):'';
@@ -156,7 +156,8 @@ export default function Workspace({session}:{session:Session}){
         <Route path="/helpers/:id" element={<Helpers data={data} save={save} owner={owner}/>}/>
         <Route path="/payments" element={<Payments data={data} save={save} owner={owner}/>}/>
         <Route path="/bills" element={<Bills data={data}/>}/>
-        <Route path="/profile" element={<Profile data={data} save={save} owner={owner} logout={logout}/>}/>
+        <Route path="/profile" element={<Profile data={data} save={save} owner={owner}/>}/>
+        <Route path="/account" element={<Account owner={owner} logout={logout}/>}/>
         <Route path="*" element={<Navigate to="/palaces" replace/>}/>
       </Routes>}
   </main></div>;
@@ -474,36 +475,36 @@ function Bills({data}:{data:Data}){
   </>;
 }
 
-function Profile({data,save,owner,logout}:Context&{logout:(scope?:'local'|'global')=>Promise<void>}){
+function Profile({data,save,owner}:Context){
   const profile=data.profiles[0];
-  const [password,setPassword]=useState(false);
   const [notice,setNotice]=useState('');
-  const [deleting,setDeleting]=useState(false);
-  function exportFile(format:'json'|'csv'){
-    const cells=(line:unknown[])=>line.map(value=>'"'+String(value??'').replace(/^[=+@-]/,"'$&").replace(/"/g,'""')+'"').join(',');
-    const content=format==='json'?JSON.stringify(data,null,2):[
-      cells(['Helper','Phone','Earned (paise)','Paid (paise)','Balance (paise)']),
-      ...data.workers.map(w=>{const b=balance(data,w.id);return cells([w.name,w.normalized_phone,b.total,b.paid,b.pending]);})
-    ].join('\n');
-    const url=URL.createObjectURL(new Blob([content],{type:format==='json'?'application/json':'text/csv'}));
-    const link=document.createElement('a');link.href=url;link.download='darbar-'+today()+'.'+format;link.click();
-    setTimeout(()=>URL.revokeObjectURL(url),1000);
-  }
   return <><Heading title="Profile"/><div className="identity"><Avatar row={profile}/><strong>{str(profile,'name')||'Owner'}</strong></div>
     {notice&&<p className="notice" role="status">{notice}</p>}
     <Form title="Business settings" action={async f=>{
-      const fields:Fields={name:read(f,'name'),business:read(f,'business'),phone:read(f,'phone')?phone(read(f,'phone')):'',address:read(f,'address'),signature:read(f,'signature'),rate:formMoney(f,'rate'),overtime_rate:formMoney(f,'overtime_rate'),theme:read(f,'theme')};
+      const fields:Fields={name:read(f,'name'),business:read(f,'business'),phone:read(f,'phone')?phone(read(f,'phone')):'',address:read(f,'address'),signature:read(f,'signature'),rate:formMoney(f,'rate'),theme:read(f,'theme')};
       for(const name of ['image','logo']){const file=f.get(name);if(file instanceof File&&file.size) fields[name]=await upload(owner,file);}
       await save('profiles',fields,profile,owner);setNotice(navigator.onLine?'Settings updated.':'Settings are waiting to sync.');
-    }}><Input name="name" label="Full name" row={profile}/><Input name="business" label="Business name" row={profile}/><Input type="tel" name="phone" label="Business phone" row={profile}/><Input name="address" label="Business address" row={profile}/><Input name="signature" label="Signature name" row={profile}/><Input name="rate" label="Default daily wage (₹)" value={num(profile,'rate')/100}/><Input name="overtime_rate" label="Default overtime rate (₹)" value={num(profile,'overtime_rate')/100}/><Select name="theme" label="Appearance" choices={['system','light','dark']} value={str(profile,'theme')||'system'}/><label>Owner photo<input type="file" name="image" accept="image/jpeg,image/png,image/webp"/></label><label>Business logo<input type="file" name="logo" accept="image/jpeg,image/png,image/webp"/></label></Form>
-    <div className="actions"><button onClick={()=>setPassword(!password)}>Change password</button><button onClick={()=>exportFile('json')}>Export JSON</button><button onClick={()=>exportFile('csv')}>Export balances CSV</button><button onClick={()=>void logout().catch(e=>setNotice(e.message))}>Sign out</button><button onClick={()=>void logout('global').catch(e=>setNotice(e.message))}>Sign out all devices</button><button onClick={()=>setDeleting(!deleting)}>Delete account</button></div>
+    }}><Input name="name" label="Full name" row={profile}/><Input name="business" label="Business name" row={profile}/><Input type="tel" name="phone" label="Business phone" row={profile}/><Input name="address" label="Business address" row={profile}/><Input name="signature" label="Signature name" row={profile}/><Input name="rate" label="Default daily wage (₹)" value={num(profile,'rate')/100}/><Select name="theme" label="Appearance" choices={['system','light','dark']} value={str(profile,'theme')||'system'}/><label>Owner photo<input type="file" name="image" accept="image/jpeg,image/png,image/webp"/></label><label>Business logo<input type="file" name="logo" accept="image/jpeg,image/png,image/webp"/></label></Form>
+  </>;
+}
+function Account({owner,logout}:{owner:string;logout:(scope?:'local'|'global')=>Promise<void>}){
+  const [password,setPassword]=useState(false);
+  const [deleting,setDeleting]=useState(false);
+  const [notice,setNotice]=useState('');
+  return <><Heading title="Account"/>
+    {notice&&<p className="notice" role="status">{notice}</p>}
+    <div className="actions">
+      <button onClick={()=>setPassword(!password)}>Change password</button>
+      <button onClick={()=>setDeleting(!deleting)}>Delete account</button>
+      <button onClick={()=>void logout().catch(e=>setNotice(e.message))}>Sign out</button>
+    </div>
     {deleting&&<Form title="Permanently delete account" submit="Delete my account" cancel={()=>setDeleting(false)} action={async f=>{
       if((await queued(owner)).length) throw Error('Sync or discard waiting changes before deletion.');
       if(read(f,'confirmation')!=='DELETE') throw Error('Type DELETE to confirm.');
       const result=await client!.functions.invoke('delete-account',{body:{confirmation:'DELETE',password:String(f.get('password')??'')}});
       if(result.error||!result.data?.deleted) throw Error('Deletion could not be confirmed. Check your password or try again later.');
       await logout('local');
-    }}><p>This removes your account and its business records. Export any records you need beforehand.</p><Input name="password" type="password" label="Current password" required/><Input name="confirmation" label="Type DELETE" required/></Form>}
+    }}><p>This removes your account and its business records.</p><Input name="password" type="password" label="Current password"/><Input name="confirmation" label="Type DELETE" required/></Form>}
     {password&&<Form title="Change password" cancel={()=>setPassword(false)} action={async f=>{
       const value=read(f,'password');if(value.length<12||value!==read(f,'confirm')) throw Error('Enter matching passwords with at least 12 characters.');
       const {error}=await client!.auth.updateUser({password:value});if(error) throw error;
