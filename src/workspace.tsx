@@ -167,7 +167,7 @@ function Palaces({data,save,owner}:Context){
   const [edit,setEdit]=useState<Row|null|undefined>();
   const [archived,setArchived]=useState(false);
   const navigate=useNavigate();
-  const rows=data.work_bases.filter(r=>Boolean(r.archived)===archived&&[r.name,r.location].join(' ').toLowerCase().includes(search.toLowerCase())).sort((a,b)=>str(a,'name').localeCompare(str(b,'name')));
+  const rows=data.work_bases.filter(r=>Boolean(r.archived)===archived&&[r.name,r.contact,r.location].join(' ').toLowerCase().includes(search.toLowerCase())).sort((a,b)=>str(a,'name').localeCompare(str(b,'name')));
   const current=data.event_dates.filter(r=>r.event_date===today()&&['Fixed','In Progress'].includes(str(r,'status')));
   return <>
     <Heading title="Palaces"><Add onClick={()=>setEdit(null)}>Add palace</Add></Heading>
@@ -179,11 +179,11 @@ function Palaces({data,save,owner}:Context){
       if(file instanceof File&&file.size) fields.image=await upload(owner,file);
       const id=await save('work_bases',fields,edit??undefined);
       setEdit(undefined);if(!edit) navigate('/palaces/'+id);
-    }}><Input name="name" label="Palace name" required row={edit??undefined}/><Input name="location" label="Location" row={edit??undefined}/><Input name="contact" label="Contact person" row={edit??undefined}/><Input name="phone" label="Phone number" type="tel" row={edit??undefined}/><Input name="notes" label="Notes" row={edit??undefined}/><label>Palace image<input name="image" type="file" accept="image/jpeg,image/png,image/webp"/></label></Form>}
+    }}><Input name="name" label="Palace name" required row={edit??undefined}/><Input name="contact" label="Organised by" row={edit??undefined}/><Input name="location" label="Location" row={edit??undefined}/><Input name="phone" label="Phone number" type="tel" row={edit??undefined}/><Input name="notes" label="Notes" row={edit??undefined}/><label>Palace image<input name="image" type="file" accept="image/jpeg,image/png,image/webp"/></label></Form>}
     {!rows.length&&<Empty>{search?'No matching palaces':archived?'No archived palaces':'Add your first palace'}</Empty>}
     <Palette>{rows.map(r=>{
       const events=data.event_dates.filter(e=>e.work_base_id===r.id&&str(e,'event_date')>=today()&&['Fixed','In Progress'].includes(str(e,'status'))).sort((a,b)=>str(a,'event_date').localeCompare(str(b,'event_date')));
-      return <div className="record" key={r.id}><Link className="record-main" to={'/palaces/'+r.id}><span className="tile"><Landmark size={22}/></span><span><strong>{str(r,'name')}</strong><small>{str(r,'location')}{events[0]?` · ${date(str(events[0],'event_date'))} · ${events.length} upcoming`:''}</small></span><ChevronRight size={20}/></Link>
+      return <div className="record" key={r.id}><Link className="record-main" to={'/palaces/'+r.id}><span className="tile"><Landmark size={22}/></span><span><strong>{str(r,'name')}</strong>{str(r,'contact')&&<small>Organised by: {str(r,'contact')}</small>}<small>{str(r,'location')}{events[0]?` · ${date(str(events[0],'event_date'))} · ${events.length} upcoming`:''}</small></span><ChevronRight size={20}/></Link>
       {archived?<button onClick={()=>void save('work_bases',{archived:false},r).catch(e=>alert(e.message))}>Restore</button>:<button onClick={()=>setEdit(r)}>Edit</button>}</div>;
     })}</Palette>
     <button className="quiet" onClick={()=>setArchived(!archived)}>{archived?'Active palaces':'Archived palaces'}</button>
@@ -196,7 +196,6 @@ function Schedule({data,save}:Context){
   const [edit,setEdit]=useState<Row|null|undefined>();
   const [month,setMonth]=useState(today().slice(0,7));
   const [calendar,setCalendar]=useState(false);
-  const [duplicate,setDuplicate]=useState(false);
   const navigate=useNavigate();
   if(!palace) return <Navigate to="/" replace/>;
   const events=data.event_dates.filter(r=>r.work_base_id===id).sort((a,b)=>str(a,'event_date').localeCompare(str(b,'event_date')));
@@ -208,14 +207,7 @@ function Schedule({data,save}:Context){
   return <>
     <Heading title={str(palace,'name')} back="/"><Add onClick={()=>setEdit(null)}>Add date</Add></Heading>
     <p>{str(palace,'location')}</p>
-    <div className="actions"><button onClick={()=>setCalendar(!calendar)}>{calendar?'Date list':'Calendar'}</button><button disabled={!events.length} onClick={()=>setDuplicate(!duplicate)}>Duplicate previous event</button><button onClick={()=>{if(confirm('Archive this palace? Its events will be kept.')) void save('work_bases',{archived:true},palace).then(()=>navigate('/')).catch(e=>alert(e.message));}}>Archive palace</button></div>
-    {duplicate&&<Form title="Duplicate previous event" cancel={()=>setDuplicate(false)} action={async f=>{
-      if(!navigator.onLine) throw Error('Connect to the internet to duplicate an event.');
-      const eventId=crypto.randomUUID();
-      const {error}=await client!.rpc('duplicate_event',{source_id:read(f,'event'),new_id:eventId,new_date:read(f,'date'),copy_helpers:f.has('helpers'),copy_items:f.has('items'),keep_rates:f.has('rates')});
-      if(error) throw error;
-      setDuplicate(false);refreshRecords();
-    }}><label>Previous event<select name="event">{events.map(r=><option key={r.id} value={r.id}>{str(r,'name')} · {date(str(r,'event_date'))}</option>)}</select></label><Input type="date" name="date" label="New event date" required/><label className="check"><input type="checkbox" name="helpers" defaultChecked/>Copy helpers and shifts</label><label className="check"><input type="checkbox" name="items"/>Copy notepad quantities and prices</label><label className="check"><input type="checkbox" name="rates"/>Keep previous rates</label></Form>}
+    <div className="actions"><button onClick={()=>setCalendar(!calendar)}>{calendar?'Date list':'Calendar'}</button><button onClick={()=>{if(confirm('Archive this palace? Its events will be kept.')) void save('work_bases',{archived:true},palace).then(()=>navigate('/')).catch(e=>alert(e.message));}}>Archive palace</button></div>
     {edit!==undefined&&<Form title={edit?'Edit event':'Add event'} cancel={()=>setEdit(undefined)} action={async f=>{
       const fields={work_base_id:palace.id,name:read(f,'name'),event_date:read(f,'event_date'),function_type:read(f,'function_type'),period:read(f,'period'),reporting_time:read(f,'reporting_time')||null,required:Number(read(f,'required')),status:read(f,'status'),client:read(f,'client'),phone:read(f,'phone')?phone(read(f,'phone')):'',notes:read(f,'notes'),agreed:read(f,'agreed')?formMoney(f,'agreed'):null};
       const saved=await save('event_dates',fields,edit??undefined);setEdit(undefined);navigate('/events/'+saved);
